@@ -63,7 +63,7 @@ export class Avatar extends Container {
         let baseScale = 1.0;
         if (kp.left_eye && kp.right_eye && kp.left_eye.score > 0.4 && kp.right_eye.score > 0.4) {
             const eyeDist = Utils.getDistance(kp.left_eye, kp.right_eye);
-            baseScale = eyeDist / 100; // Adjusted for higher resolution sprites (v2)
+            baseScale = eyeDist / 100; // Large for costume
         }
 
         // Update Head & Horn
@@ -76,18 +76,17 @@ export class Avatar extends Container {
             this.updateTorso(kp, baseScale);
         }
 
-        // Update Limbs
-        // Arms
-        this.updateLimbSegment('arm_left_upper', kp.left_shoulder, kp.left_elbow, baseScale);
-        this.updateLimbSegment('arm_left_lower', kp.left_elbow, kp.left_wrist, baseScale);
-        this.updateLimbSegment('arm_right_upper', kp.right_shoulder, kp.right_elbow, baseScale);
-        this.updateLimbSegment('arm_right_lower', kp.right_elbow, kp.right_wrist, baseScale);
+        // Update Limbs (with overlap to prevent gaps)
+        const limbWidthScale = baseScale * 1.5; // Very thick for costume
+        this.updateLimbSegment('arm_left_upper', kp.left_shoulder, kp.left_elbow, limbWidthScale);
+        this.updateLimbSegment('arm_left_lower', kp.left_elbow, kp.left_wrist, limbWidthScale);
+        this.updateLimbSegment('arm_right_upper', kp.right_shoulder, kp.right_elbow, limbWidthScale);
+        this.updateLimbSegment('arm_right_lower', kp.right_elbow, kp.right_wrist, limbWidthScale);
 
-        // Legs
-        this.updateLimbSegment('leg_left_upper', kp.left_hip, kp.left_knee, baseScale);
-        this.updateLimbSegment('leg_left_lower', kp.left_knee, kp.left_ankle, baseScale);
-        this.updateLimbSegment('leg_right_upper', kp.right_hip, kp.right_knee, baseScale);
-        this.updateLimbSegment('leg_right_lower', kp.right_knee, kp.right_ankle, baseScale);
+        this.updateLimbSegment('leg_left_upper', kp.left_hip, kp.left_knee, limbWidthScale);
+        this.updateLimbSegment('leg_left_lower', kp.left_knee, kp.left_ankle, limbWidthScale);
+        this.updateLimbSegment('leg_right_upper', kp.right_hip, kp.right_knee, limbWidthScale);
+        this.updateLimbSegment('leg_right_lower', kp.right_knee, kp.right_ankle, limbWidthScale);
     }
 
     updateHead(kp, scale) {
@@ -95,29 +94,26 @@ export class Avatar extends Container {
         const horn = this.parts['horn'];
         if (!head || !horn) return;
 
-        // Position at Nose
+        // Anchor Correction: 
+        // If we want head to pivot on the neck, anchor should be bottom (0.9).
+        head.anchor.set(0.5, 0.6); // Slightly below center to rotate around "face center" or neck? 
+        // Let's try 0.6 to keep it stable on the nose/eye line.
+
+        // Position at Nose (approx center of face)
         if (kp.nose.score > 0.3) {
             head.position.set(kp.nose.x, kp.nose.y);
-            horn.position.set(kp.nose.x, kp.nose.y);
+            horn.position.set(kp.nose.x, kp.nose.y - 50 * scale); // Horn sits above
         }
 
         // Rotation (Eye Angle)
         const angle = Utils.getAngle(kp.left_eye, kp.right_eye);
-        head.rotation = angle;
-        horn.rotation = angle;
+        head.rotation = angle + Math.PI; // Fix: Rotate 180 degrees as it was upside down
+        horn.rotation = angle + Math.PI;
 
         // Scale
-        head.scale.set(scale);
-        horn.scale.set(scale);
-
-        // Adjust Horn Z-offset relative to rotation (Move it "up" the forehead)
-        // 50px up relative to nose at scale 1?
-        // const offset = -100 * scale; 
-        // horn.x += Math.cos(angle - Math.PI/2) * offset;
-        // horn.y += Math.sin(angle - Math.PI/2) * offset;
-        // Or if the horn anchor is bottom-center, it sits on the nose.
-        // User JSON says horn anchor y=1.0. So it pivots at bottom.
-        // So placing it at Nose is correct, it will point up.
+        const headScale = scale * 1.8; // BIG head for costume mask
+        head.scale.set(headScale);
+        horn.scale.set(headScale);
     }
 
     updateTorso(kp, scale) {
@@ -134,58 +130,56 @@ export class Avatar extends Container {
             y: (kp.left_hip.y + kp.right_hip.y) / 2
         };
 
-        // Torso center
-        const centerX = (shoulderMid.x + hipMid.x) / 2;
-        const centerY = (shoulderMid.y + hipMid.y) / 2;
-
-        torso.position.set(centerX, centerY);
+        // Anchor at Top Center (Shoulders)
+        torso.anchor.set(0.5, 0.1);
+        torso.position.set(shoulderMid.x, shoulderMid.y);
 
         // Rotation: aligned with spine
         const angle = Utils.getAngle(shoulderMid, hipMid) - Math.PI / 2;
         torso.rotation = angle;
 
-        // Scale
-        // We could stretch torso to fit spine length, but uniform scale is safer for now
-        // const spineLen = Utils.getDistance(shoulderMid, hipMid);
-        torso.scale.set(scale);
+        // Scale to fit spine length
+        const spineLen = Utils.getDistance(shoulderMid, hipMid);
+        // If anchor is top, and we want it to go down to hips...
+        // The texture height * 0.9 (since anchor is 0.1) should covered spineLen?
+        // Let's just scale Y to spineLen * 1.5 to hang below hips (tunic style)
+        const baseHeight = 478;
+        const scaleY = (spineLen / baseHeight) * 1.5;
+        const scaleX = scale * 1.8;
+
+        torso.scale.set(scaleX, scaleY);
 
         if (tail) {
             tail.position.set(hipMid.x, hipMid.y);
-            tail.rotation = angle + 0.5; // Dangle a bit
-            tail.scale.set(scale);
+            tail.rotation = angle + 0.5;
+            tail.scale.set(scaleX);
         }
     }
 
-    updateLimbSegment(partName, jointA, jointB, refScale) {
+    updateLimbSegment(partName, jointA, jointB, widthScale) {
         const sprite = this.parts[partName];
         if (!sprite) return;
 
+        // Reset Anchor to top (standard for hanging limbs) if not overridden
+        sprite.anchor.set(0.5, 0.1);
+
         if (jointA && jointB && jointA.score > 0.2 && jointB.score > 0.2) {
             sprite.visible = true;
-
-            // Midpoint
-            const midX = (jointA.x + jointB.x) / 2;
-            const midY = (jointA.y + jointB.y) / 2;
-            sprite.position.set(midX, midY);
+            sprite.position.set(jointA.x, jointA.y);
 
             // Angle
             const angle = Utils.getAngle(jointA, jointB) - Math.PI / 2;
             sprite.rotation = angle;
 
             // Scale
-            // Option 1: Uniform based on reference
-            // sprite.scale.set(refScale);
-
-            // Option 2: Stretch to fit length
             const dist = Utils.getDistance(jointA, jointB);
-            // We need the texture's original height to know how much to scale
-            // sprite.texture.frame.height gives the pixel height
             const texHeight = sprite.texture.frame.height;
-            const scaleY = dist / texHeight;
 
-            // Keep width proportional to refScale or stretch?
-            // Let's use refScale for X, and calculated length for Y
-            sprite.scale.set(refScale, scaleY);
+            // Adjust overlap
+            const overlapFactor = 1.3;
+            const scaleY = (dist / texHeight) * overlapFactor;
+
+            sprite.scale.set(widthScale, scaleY);
 
         } else {
             sprite.visible = false;

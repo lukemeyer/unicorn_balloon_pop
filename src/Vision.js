@@ -38,25 +38,23 @@ export class Vision {
             throw new Error(`Video element with id ${this.videoElementId} not found`);
         }
 
-        // Setup Camera
+        // Setup Video (Placeholder for Verification)
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: 1280, height: 720, facingMode: 'user' },
-                audio: false
-            });
-            this.video.srcObject = stream;
+            this.video.src = '/camera_placeholder_one.mp4';
+            this.video.loop = true;
+            this.video.muted = true;
 
             // Wait for video to be ready
             await new Promise((resolve) => {
-                this.video.onloadedmetadata = () => {
+                this.video.onloadeddata = () => {
                     resolve(this.video.play());
                 };
             });
             this.isVideoReady = true;
-            console.log('Camera initialized');
+            console.log('Placeholder video initialized');
 
         } catch (e) {
-            console.error("Failed to access camera:", e);
+            console.error("Failed to load placeholder video:", e);
             throw e;
         }
     }
