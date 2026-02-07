@@ -38,23 +38,28 @@ export class Vision {
             throw new Error(`Video element with id ${this.videoElementId} not found`);
         }
 
-        // Setup Video (Placeholder for Verification)
+        // Setup Video (Webcam)
         try {
-            this.video.src = '/camera_placeholder_one.mp4';
-            this.video.loop = true;
-            this.video.muted = true;
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    width: 1280,
+                    height: 720
+                },
+                audio: false
+            });
+            this.video.srcObject = stream;
 
             // Wait for video to be ready
             await new Promise((resolve) => {
-                this.video.onloadeddata = () => {
+                this.video.onloadedmetadata = () => {
                     resolve(this.video.play());
                 };
             });
             this.isVideoReady = true;
-            console.log('Placeholder video initialized');
+            console.log('Webcam initialized');
 
         } catch (e) {
-            console.error("Failed to load placeholder video:", e);
+            console.error("Failed to load webcam:", e);
             throw e;
         }
     }
@@ -65,15 +70,23 @@ export class Vision {
         try {
             // If real detector is available and video is ready
             if (this.detector && this.video && this.video.readyState >= 2 && !this.video.paused) {
-                // Enforce dimensions
-                if (this.video.videoWidth > 0 && (this.video.width !== this.video.videoWidth || this.video.height !== this.video.videoHeight)) {
-                    this.video.width = this.video.videoWidth;
-                    this.video.height = this.video.videoHeight;
+                // Enforce dimensions to match game resolution
+                if (this.video.width !== 1280 || this.video.height !== 720) {
+                    this.video.width = 1280;
+                    this.video.height = 720;
                 }
 
                 const rawPoses = await this.detector.estimatePoses(this.video, {
                     maxPoses: 6, // Max 6 players
-                    flipHorizontal: true // We handle mirroring in rendering
+                    flipHorizontal: false // We handle mirroring manually (see below)
+                });
+
+                // Manual Mirroring to match CSS transform: scaleX(-1)
+                const videoWidth = this.video.width;
+                rawPoses.forEach(pose => {
+                    pose.keypoints.forEach(kp => {
+                        kp.x = videoWidth - kp.x;
+                    });
                 });
 
                 // Filter low confidence

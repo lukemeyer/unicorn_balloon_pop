@@ -107,8 +107,8 @@ export class Avatar extends Container {
 
         // Rotation (Eye Angle)
         const angle = Utils.getAngle(kp.left_eye, kp.right_eye);
-        head.rotation = angle + Math.PI; // Fix: Rotate 180 degrees as it was upside down
-        horn.rotation = angle + Math.PI;
+        head.rotation = angle;
+        horn.rotation = angle;
 
         // Scale
         const headScale = scale * 1.8; // BIG head for costume mask
