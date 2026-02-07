@@ -63,7 +63,7 @@ export class Avatar extends Container {
         let baseScale = 1.0;
         if (kp.left_eye && kp.right_eye && kp.left_eye.score > 0.4 && kp.right_eye.score > 0.4) {
             const eyeDist = Utils.getDistance(kp.left_eye, kp.right_eye);
-            baseScale = eyeDist / 50; // Calibrate this divisor. 50px eye dist = scale 1.
+            baseScale = eyeDist / 100; // Adjusted for higher resolution sprites (v2)
         }
 
         // Update Head & Horn

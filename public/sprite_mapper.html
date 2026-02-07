@@ -7,99 +7,367 @@
         body {
             margin: 0;
             padding: 20px;
+            font-family: sans-serif;
+            background: #333;
+            color: #fff;
         }
 
-        #container {
+        #controls {
+            margin-bottom: 20px;
+        }
+
+        #canvas-container {
             position: relative;
             display: inline-block;
+            overflow: auto;
+            max-width: 100%;
+            max-height: 80vh;
+            border: 2px solid #555;
+            background-image:
+                linear-gradient(45deg, #444 25%, transparent 25%),
+                linear-gradient(-45deg, #444 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #444 75%),
+                linear-gradient(-45deg, transparent 75%, #444 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
         }
 
-        img {
-            border: 1px solid red;
-            max-width: 100%;
+        canvas {
+            display: block;
+            cursor: crosshair;
         }
 
         #log {
             position: fixed;
             right: 0;
             top: 0;
-            width: 300px;
+            width: 350px;
             height: 100vh;
-            background: #eee;
+            background: #222;
             overflow: auto;
             padding: 10px;
-            border-left: 1px solid #ccc;
+            border-left: 1px solid #444;
+            box-shadow: -2px 0 5px rgba(0, 0, 0, 0.5);
         }
 
-        .marker {
-            position: absolute;
-            width: 4px;
-            height: 4px;
-            background: blue;
-            transform: translate(-50%, -50%);
-            pointer-events: none;
+        button {
+            padding: 8px 12px;
+            cursor: pointer;
+            background: #555;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            margin-right: 5px;
+        }
+
+        button:hover {
+            background: #666;
+        }
+
+        button.primary {
+            background: #007bff;
+        }
+
+        button.primary:hover {
+            background: #0069d9;
+        }
+
+        pre {
+            white-space: pre-wrap;
+            font-size: 12px;
+            color: #cfc;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        label {
+            margin-right: 10px;
+        }
+
+        select {
+            padding: 5px;
         }
     </style>
 </head>
 
 <body>
-    <div id="container">
-        <img src="/character_spritesv2.png" id="spriteImg">
+    <div id="controls">
+        <button onclick="loadDefaultJSON()" class="primary">Load Existing JSON</button>
+        <button onclick="copyToClipboard()">Copy JSON to Clipboard</button>
+        <label>Image Source:</label>
+        <select id="imgSourceSelector" onchange="loadImage(this.value)">
+            <option value="/character_sprites.png">character_sprites.png</option>
+            <option value="/character_spritesv2.png">character_spritesv2.png</option>
+        </select>
+        <span>Drag to Move. Drag Corners to Resize. Click empty space to add new. Delete key to remove selected.</span>
     </div>
+
+    <div id="canvas-container">
+        <canvas id="canvas"></canvas>
+    </div>
+
     <div id="log">
-        <h3>Clicks</h3>
+        <h3>JSON Output</h3>
         <pre id="output"></pre>
-        <button onclick="copyToClipboard()">Copy JSON</button>
     </div>
 
     <script>
-        const img = document.getElementById('spriteImg');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
         const output = document.getElementById('output');
-        const container = document.getElementById('container');
-        let clicks = [];
-        const parts = ['head', 'horn', 'torso', 'upper_arm', 'lower_arm', 'upper_leg', 'lower_leg', 'tail'];
-        let currentPartIndex = 0;
+        let img = new Image();
 
-        img.addEventListener('click', (e) => {
-            const rect = img.getBoundingClientRect();
-            // Calculate scale if image is resized by max-width
-            const scaleX = img.naturalWidth / rect.width;
-            const scaleY = img.naturalHeight / rect.height;
+        // Data State
+        let frames = {};
+        let meta = {
+            image: "character_sprites.png",
+            format: "RGBA8888",
+            size: { w: 0, h: 0 },
+            scale: 1
+        };
 
-            const x = Math.round((e.clientX - rect.left) * scaleX);
-            const y = Math.round((e.clientY - rect.top) * scaleY);
+        // Interaction State
+        let selection = null; // { key: string }
+        let dragMode = null; // 'move' | 'resize-tl' | 'resize-tr' | 'resize-bl' | 'resize-br'
+        let dragStart = null; // { x, y }
+        let initialRect = null; // { x, y, w, h }
 
-            clicks.push({ x, y });
+        const HANDLE_SIZE = 8;
 
-            // Visual marker
-            const marker = document.createElement('div');
-            marker.className = 'marker';
-            marker.style.left = (e.clientX - rect.left) + 'px';
-            marker.style.top = (e.clientY - rect.top) + 'px';
-            container.appendChild(marker);
+        function loadImage(src) {
+            img = new Image();
+            img.onload = () => {
+                canvas.width = img.width;
+                canvas.height = img.height;
+                meta.size = { w: img.width, h: img.height };
+                meta.image = src.split('/').pop();
+                draw();
+            };
+            img.src = src;
+        }
 
-            if (clicks.length % 2 === 0) {
-                const p1 = clicks[clicks.length - 2];
-                const p2 = clicks[clicks.length - 1];
-                const w = Math.abs(p2.x - p1.x);
-                const h = Math.abs(p2.y - p1.y);
-                const rx = Math.min(p1.x, p2.x);
-                const ry = Math.min(p1.y, p2.y);
+        // Initialize with default
+        loadImage('/character_sprites.png');
 
-                const partName = parts[currentPartIndex] || `part_${currentPartIndex}`;
-                log(`${partName}: {"x":${rx}, "y":${ry}, "w":${w}, "h":${h}}`);
-                currentPartIndex++;
+        async function loadDefaultJSON() {
+            try {
+                const res = await fetch('/character_sprites.json');
+                const data = await res.json();
+
+                // Update Meta
+                if (data.meta) {
+                    // meta = data.meta; // Keep our auto-detected size?
+                    // Let's rely on image load for size, but keep other meta
+                }
+
+                // Load Frames
+                frames = {};
+                for (let key in data.frames) {
+                    const f = data.frames[key];
+                    frames[key] = {
+                        x: f.frame.x,
+                        y: f.frame.y,
+                        w: f.frame.w,
+                        h: f.frame.h,
+                        anchor: f.anchor || { x: 0.5, y: 0.5 } // Preserve anchor
+                    };
+                }
+
+                updateOutput();
+                draw();
+            } catch (e) {
+                alert("Failed to load JSON: " + e);
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+
+            ctx.lineWidth = 2;
+            ctx.font = '14px Arial';
+
+            for (let key in frames) {
+                const rect = frames[key];
+                const isSelected = selection && selection.key === key;
+
+                ctx.strokeStyle = isSelected ? '#00ff00' : 'rgba(255, 0, 0, 0.7)';
+                ctx.fillStyle = isSelected ? 'rgba(0, 255, 0, 0.2)' : 'rgba(255, 0, 0, 0.1)';
+
+                ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+                ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+                // Draw Label
+                ctx.fillStyle = '#fff';
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 3;
+                ctx.strokeText(key, rect.x + 5, rect.y + 20);
+                ctx.fillText(key, rect.x + 5, rect.y + 20);
+                ctx.lineWidth = 2;
+
+                // Draw Handles and Anchor if selected
+                if (isSelected) {
+                    // Handles
+                    drawHandle(rect.x, rect.y); // TL
+                    drawHandle(rect.x + rect.w, rect.y); // TR
+                    drawHandle(rect.x, rect.y + rect.h); // BL
+                    drawHandle(rect.x + rect.w, rect.y + rect.h); // BR
+
+                    // Anchor Point
+                    const ax = rect.x + (rect.w * rect.anchor.x);
+                    const ay = rect.y + (rect.h * rect.anchor.y);
+                    ctx.beginPath();
+                    ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = 'cyan';
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function drawHandle(x, y) {
+            ctx.fillStyle = '#fff';
+            ctx.strokeStyle = '#000';
+            ctx.fillRect(x - HANDLE_SIZE / 2, y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+            ctx.strokeRect(x - HANDLE_SIZE / 2, y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+        }
+
+        // --- Interaction ---
+
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            // Handle logical vs rendered size if any
+            return {
+                x: (e.clientX - rect.left),
+                y: (e.clientY - rect.top)
+            };
+        }
+
+        function hitTestHandle(val, target) {
+            return Math.abs(val - target) <= HANDLE_SIZE;
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            const pos = getMousePos(e);
+
+            // Check selection handles first
+            if (selection) {
+                const rect = frames[selection.key];
+                if (hitTestHandle(pos.x, rect.x) && hitTestHandle(pos.y, rect.y)) { dragMode = 'resize-tl'; startDrag(pos, rect); return; }
+                if (hitTestHandle(pos.x, rect.x + rect.w) && hitTestHandle(pos.y, rect.y)) { dragMode = 'resize-tr'; startDrag(pos, rect); return; }
+                if (hitTestHandle(pos.x, rect.x) && hitTestHandle(pos.y, rect.y + rect.h)) { dragMode = 'resize-bl'; startDrag(pos, rect); return; }
+                if (hitTestHandle(pos.x, rect.x + rect.w) && hitTestHandle(pos.y, rect.y + rect.h)) { dragMode = 'resize-br'; startDrag(pos, rect); return; }
+            }
+
+            // Check bodies (reverse order for top-most)
+            const keys = Object.keys(frames).reverse();
+            let hit = null;
+            for (let key of keys) {
+                const rect = frames[key];
+                if (pos.x >= rect.x && pos.x <= rect.x + rect.w && pos.y >= rect.y && pos.y <= rect.y + rect.h) {
+                    hit = key;
+                    break;
+                }
+            }
+
+            if (hit) {
+                selection = { key: hit };
+                dragMode = 'move';
+                startDrag(pos, frames[hit]);
+            } else {
+                selection = null;
+                // Add new?
+                // For now, deselect
+            }
+            draw();
+        });
+
+        function startDrag(pos, rect) {
+            dragStart = { ...pos };
+            initialRect = { ...rect };
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!dragMode || !selection) return;
+            const pos = getMousePos(e);
+            const dx = pos.x - dragStart.x;
+            const dy = pos.y - dragStart.y;
+            const rect = frames[selection.key];
+
+            if (dragMode === 'move') {
+                rect.x = Math.round(initialRect.x + dx);
+                rect.y = Math.round(initialRect.y + dy);
+            } else if (dragMode === 'resize-br') {
+                rect.w = Math.max(1, Math.round(initialRect.w + dx));
+                rect.h = Math.max(1, Math.round(initialRect.h + dy));
+            } else if (dragMode === 'resize-bl') {
+                rect.x = Math.round(initialRect.x + dx);
+                rect.w = Math.max(1, Math.round(initialRect.w - dx));
+                rect.h = Math.max(1, Math.round(initialRect.h + dy));
+            } else if (dragMode === 'resize-tr') {
+                rect.y = Math.round(initialRect.y + dy);
+                rect.w = Math.max(1, Math.round(initialRect.w + dx));
+                rect.h = Math.max(1, Math.round(initialRect.h - dy));
+            } else if (dragMode === 'resize-tl') {
+                rect.x = Math.round(initialRect.x + dx);
+                rect.y = Math.round(initialRect.y + dy);
+                rect.w = Math.max(1, Math.round(initialRect.w - dx));
+                rect.h = Math.max(1, Math.round(initialRect.h - dy));
+            }
+
+            updateOutput();
+            draw();
+        });
+
+        window.addEventListener('mouseup', () => {
+            dragMode = null;
+            dragStart = null;
+            initialRect = null;
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (selection) {
+                    if (confirm(`Delete ${selection.key}?`)) {
+                        delete frames[selection.key];
+                        selection = null;
+                        updateOutput();
+                        draw();
+                    }
+                }
             }
         });
 
-        function log(msg) {
-            output.textContent += msg + '\n';
-            console.log(msg);
+        function updateOutput() {
+            // Reconstruct JSON format
+            const json = {
+                meta: meta,
+                frames: {}
+            };
+
+            for (let key in frames) {
+                const f = frames[key];
+                json.frames[key] = {
+                    frame: { x: f.x, y: f.y, w: f.w, h: f.h },
+                    rotated: false,
+                    trimmed: true,
+                    spriteSourceSize: { x: 0, y: 0, w: f.w, h: f.h },
+                    sourceSize: { w: f.w, h: f.h },
+                    anchor: f.anchor
+                };
+            }
+            output.textContent = JSON.stringify(json, null, 2);
         }
 
         function copyToClipboard() {
             navigator.clipboard.writeText(output.textContent);
+            alert("JSON copied to clipboard!");
         }
+
     </script>
 </body>
 
