@@ -1,0 +1,110 @@
+import { Container, Text, TextStyle, Graphics } from 'pixi.js';
+
+export class Lobby extends Container {
+    constructor(onStart) {
+        super();
+        this.onStart = onStart;
+        this.init();
+    }
+
+    init() {
+        const style = new TextStyle({
+            fontFamily: 'Arial',
+            fontSize: 60,
+            fontStyle: 'italic',
+            fontWeight: 'bold',
+            fill: '#ffffff', // single color
+            stroke: { color: '#4a1850', width: 5 },
+            dropShadow: true,
+            dropShadowColor: '#000000',
+            dropShadowBlur: 4,
+            dropShadowAngle: Math.PI / 6,
+            dropShadowDistance: 6,
+        });
+
+        const title = new Text({ text: 'Unicorn Balloon Pop', style });
+        title.anchor.set(0.5);
+        title.x = 640;
+        title.y = 200;
+        this.addChild(title);
+
+        const instructionsStyle = new TextStyle({
+            fontFamily: 'Arial',
+            fontSize: 24,
+            fill: '#ffffff',
+            align: 'center',
+            dropShadow: true,
+            dropShadowColor: '#000000',
+            dropShadowDistance: 2,
+        });
+
+        const instructions = new Text({
+            text: 'Pop balloons with your unicorn horn!\nMove your head to control the unicorn.',
+            style: instructionsStyle
+        });
+        instructions.anchor.set(0.5);
+        instructions.x = 640;
+        instructions.y = 300;
+        this.addChild(instructions);
+
+        // Start Button
+        this.startButton = new Container();
+        this.startButton.interactive = true;
+        this.startButton.cursor = 'pointer';
+        this.startButton.x = 640;
+        this.startButton.y = 450;
+
+        const btnBg = new Graphics();
+        this.drawButton(btnBg, 0xff0088);
+        this.startButton.addChild(btnBg);
+
+        const btnText = new Text({ text: 'START', style: { fontFamily: 'Arial', fontSize: 36, fill: 'white', fontWeight: 'bold' } });
+        btnText.anchor.set(0.5);
+        this.startButton.addChild(btnText);
+
+        this.startButton.on('pointerdown', () => {
+            if (this.onStart) this.onStart();
+        });
+
+        this.startButton.on('pointerover', () => {
+            this.startButton.scale.set(1.1);
+            this.drawButton(btnBg, 0xff00aa); // Lighter color
+        });
+
+        this.startButton.on('pointerout', () => {
+            this.startButton.scale.set(1);
+            this.drawButton(btnBg, 0xff0088); // Original color
+        });
+
+        this.addChild(this.startButton);
+
+        // Progress Ring
+        this.progressRing = new Graphics();
+        this.startButton.addChild(this.progressRing);
+    }
+
+    getStartButtonBounds() {
+        return this.startButton.getBounds();
+    }
+
+    setProgress(progress) {
+        // progress 0 to 1
+        this.progressRing.clear();
+        if (progress > 0) {
+            this.progressRing.circle(0, 0, 50); // simplified ring
+            this.progressRing.stroke({ width: 6, color: 0x00FF00 });
+
+            // Draw arc? Pixi graphics arc.
+            this.progressRing.clear();
+            this.progressRing.arc(0, 0, 50, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * progress));
+            this.progressRing.stroke({ width: 6, color: 0x00FF00 });
+        }
+    }
+
+    drawButton(graphics, color) {
+        graphics.clear();
+        graphics.roundRect(-100, -40, 200, 80, 20);
+        graphics.fill(color);
+        graphics.stroke({ width: 4, color: 0xffffff });
+    }
+}

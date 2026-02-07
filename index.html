@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Unicorn Balloon Pop</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #app {
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* The video element is hidden but used for processing */
+        /* The video element is mirrored and used as background */
+        #camera-video {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: -1;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app"></div>
+    <!-- Live Camera Feed -->
+    <video id="camera-video" width="1280" height="720" playsinline muted autoplay></video>
+    <script type="module" src="./src/main.js"></script>
+</body>
+
+</html>

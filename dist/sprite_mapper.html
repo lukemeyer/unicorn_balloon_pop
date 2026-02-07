@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Sprite Mapper</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+        }
+
+        #container {
+            position: relative;
+            display: inline-block;
+        }
+
+        img {
+            border: 1px solid red;
+            max-width: 100%;
+        }
+
+        #log {
+            position: fixed;
+            right: 0;
+            top: 0;
+            width: 300px;
+            height: 100vh;
+            background: #eee;
+            overflow: auto;
+            padding: 10px;
+            border-left: 1px solid #ccc;
+        }
+
+        .marker {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: blue;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="container">
+        <img src="/character_spritesv2.png" id="spriteImg">
+    </div>
+    <div id="log">
+        <h3>Clicks</h3>
+        <pre id="output"></pre>
+        <button onclick="copyToClipboard()">Copy JSON</button>
+    </div>
+
+    <script>
+        const img = document.getElementById('spriteImg');
+        const output = document.getElementById('output');
+        const container = document.getElementById('container');
+        let clicks = [];
+        const parts = ['head', 'horn', 'torso', 'upper_arm', 'lower_arm', 'upper_leg', 'lower_leg', 'tail'];
+        let currentPartIndex = 0;
+
+        img.addEventListener('click', (e) => {
+            const rect = img.getBoundingClientRect();
+            // Calculate scale if image is resized by max-width
+            const scaleX = img.naturalWidth / rect.width;
+            const scaleY = img.naturalHeight / rect.height;
+
+            const x = Math.round((e.clientX - rect.left) * scaleX);
+            const y = Math.round((e.clientY - rect.top) * scaleY);
+
+            clicks.push({ x, y });
+
+            // Visual marker
+            const marker = document.createElement('div');
+            marker.className = 'marker';
+            marker.style.left = (e.clientX - rect.left) + 'px';
+            marker.style.top = (e.clientY - rect.top) + 'px';
+            container.appendChild(marker);
+
+            if (clicks.length % 2 === 0) {
+                const p1 = clicks[clicks.length - 2];
+                const p2 = clicks[clicks.length - 1];
+                const w = Math.abs(p2.x - p1.x);
+                const h = Math.abs(p2.y - p1.y);
+                const rx = Math.min(p1.x, p2.x);
+                const ry = Math.min(p1.y, p2.y);
+
+                const partName = parts[currentPartIndex] || `part_${currentPartIndex}`;
+                log(`${partName}: {"x":${rx}, "y":${ry}, "w":${w}, "h":${h}}`);
+                currentPartIndex++;
+            }
+        });
+
+        function log(msg) {
+            output.textContent += msg + '\n';
+            console.log(msg);
+        }
+
+        function copyToClipboard() {
+            navigator.clipboard.writeText(output.textContent);
+        }
+    </script>
+</body>
+
+</html>
