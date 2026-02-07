@@ -1,80 +1,80 @@
 {
   "meta": {
-    "image": "character_spritesv2.png",
+    "image": "unicorn_sprites.png",
     "format": "RGBA8888",
     "size": {
-      "w": 2784,
-      "h": 1536
+      "w": 1024,
+      "h": 1024
     },
     "scale": 1
   },
   "frames": {
     "head": {
       "frame": {
-        "x": 468,
-        "y": 182,
-        "w": 485,
-        "h": 465
+        "x": 155,
+        "y": 7,
+        "w": 321,
+        "h": 320
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 485,
-        "h": 465
+        "w": 321,
+        "h": 320
       },
       "sourceSize": {
-        "w": 485,
-        "h": 465
+        "w": 321,
+        "h": 320
       },
       "anchor": {
         "x": 0.5,
-        "y": 0.8
+        "y": 0.65
       }
     },
     "horn": {
       "frame": {
-        "x": 901,
-        "y": 99,
-        "w": 189,
-        "h": 211
+        "x": 517,
+        "y": 42,
+        "w": 51,
+        "h": 194
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 189,
-        "h": 211
+        "w": 51,
+        "h": 194
       },
       "sourceSize": {
-        "w": 189,
-        "h": 211
+        "w": 51,
+        "h": 194
       },
       "anchor": {
         "x": 0.5,
-        "y": 1
+        "y": 0.9
       }
     },
     "torso": {
       "frame": {
-        "x": 585,
-        "y": 575,
-        "w": 332,
-        "h": 478
+        "x": 219,
+        "y": 388,
+        "w": 232,
+        "h": 345
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 332,
-        "h": 478
+        "w": 232,
+        "h": 345
       },
       "sourceSize": {
-        "w": 332,
-        "h": 478
+        "w": 232,
+        "h": 345
       },
       "anchor": {
         "x": 0.5,
@@ -83,118 +83,118 @@
     },
     "upper_arm": {
       "frame": {
-        "x": 943,
-        "y": 653,
-        "w": 116,
-        "h": 180
+        "x": 505,
+        "y": 311,
+        "w": 68,
+        "h": 109
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 116,
-        "h": 180
+        "w": 68,
+        "h": 109
       },
       "sourceSize": {
-        "w": 116,
-        "h": 180
+        "w": 68,
+        "h": 109
       },
       "anchor": {
         "x": 0.5,
-        "y": 0.1
+        "y": 0.2
       }
     },
     "lower_arm": {
       "frame": {
-        "x": 1009,
-        "y": 783,
-        "w": 233,
-        "h": 199
+        "x": 503,
+        "y": 468,
+        "w": 77,
+        "h": 163
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 233,
-        "h": 199
+        "w": 77,
+        "h": 163
       },
       "sourceSize": {
-        "w": 233,
-        "h": 199
+        "w": 77,
+        "h": 163
       },
       "anchor": {
         "x": 0.5,
-        "y": 0.1
+        "y": 0.2
       }
     },
     "upper_leg": {
       "frame": {
-        "x": 943,
-        "y": 980,
-        "w": 165,
-        "h": 209
+        "x": 484,
+        "y": 693,
+        "w": 118,
+        "h": 160
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 165,
-        "h": 209
+        "w": 118,
+        "h": 160
       },
       "sourceSize": {
-        "w": 165,
-        "h": 209
+        "w": 118,
+        "h": 160
       },
       "anchor": {
         "x": 0.5,
-        "y": 0.1
+        "y": 0.3
       }
     },
     "lower_leg": {
       "frame": {
-        "x": 948,
-        "y": 1190,
-        "w": 155,
-        "h": 247
+        "x": 488,
+        "y": 834,
+        "w": 115,
+        "h": 181
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 155,
-        "h": 247
+        "w": 115,
+        "h": 181
       },
       "sourceSize": {
-        "w": 155,
-        "h": 247
+        "w": 115,
+        "h": 181
       },
       "anchor": {
-        "x": 0.5,
+        "x": 0.4,
         "y": 0.1
       }
     },
     "tail": {
       "frame": {
-        "x": 1822,
-        "y": 908,
-        "w": 322,
-        "h": 506
+        "x": 651,
+        "y": 321,
+        "w": 211,
+        "h": 353
       },
       "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 322,
-        "h": 506
+        "w": 211,
+        "h": 353
       },
       "sourceSize": {
-        "w": 322,
-        "h": 506
+        "w": 211,
+        "h": 353
       },
       "anchor": {
         "x": 0.9,

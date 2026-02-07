@@ -96,13 +96,13 @@ export class Avatar extends Container {
 
         // Anchor Correction: 
         // If we want head to pivot on the neck, anchor should be bottom (0.9).
-        head.anchor.set(0.5, 0.6); // Slightly below center to rotate around "face center" or neck? 
+        head.anchor.set(0.5, 0.5); // Slightly below center to rotate around "face center" or neck? 
         // Let's try 0.6 to keep it stable on the nose/eye line.
 
         // Position at Nose (approx center of face)
         if (kp.nose.score > 0.3) {
             head.position.set(kp.nose.x, kp.nose.y);
-            horn.position.set(kp.nose.x, kp.nose.y - 50 * scale); // Horn sits above
+            horn.position.set(kp.nose.x, kp.nose.y - 100 * scale); // Horn sits above
         }
 
         // Rotation (Eye Angle)
