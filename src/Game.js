@@ -1,6 +1,7 @@
 import { Application, Assets, Sprite, Container, Text, TextStyle, Graphics } from 'pixi.js';
 import { Vision } from './Vision.js';
 import { Avatar } from './Avatar.js';
+import { MeshAvatar } from './MeshAvatar.js';
 import { Utils } from './Utils.js';
 import { Balloon } from './Balloon.js';
 import { Lobby } from './Lobby.js';
@@ -31,6 +32,7 @@ export class Game {
         // Load Assets
         try {
             this.sheet = await Assets.load('/character_sprites.json');
+            this.meshTexture = await Assets.load('/unicorn_tpose.png');
             // this.bgTexture = await Assets.load('/background.png'); 
             // this.uiTexture = await Assets.load('/UI_elements.png'); 
         } catch (e) {
@@ -40,6 +42,7 @@ export class Game {
         // Check for placeholder param
         const urlParams = new URLSearchParams(window.location.search);
         this.usePlaceholder = urlParams.get('placeholder') === 'true';
+        this.useMeshAvatar = true; // Enable by default for testing, or toggle via UI/URL
 
         // Create Vision
         this.vision = new Vision('camera-video');
@@ -220,7 +223,11 @@ export class Game {
 
                 let avatar = this.avatars.get(id);
                 if (!avatar) {
-                    if (this.sheet && this.sheet.textures) {
+                    if (this.useMeshAvatar && this.meshTexture) {
+                        avatar = new MeshAvatar(this.meshTexture);
+                        this.avatarContainer.addChild(avatar);
+                        this.avatars.set(id, avatar);
+                    } else if (this.sheet && this.sheet.textures) {
                         avatar = new Avatar(this.sheet.textures);
                         this.avatarContainer.addChild(avatar);
                         this.avatars.set(id, avatar);
@@ -247,9 +254,17 @@ export class Game {
                     for (const [id, avatar] of this.avatars) {
                         // Check Hand or Horn
                         const pointsToCheck = [];
-                        if (avatar.parts.horn) pointsToCheck.push(avatar.parts.horn.getGlobalPosition());
-                        if (avatar.parts.arm_left_lower) pointsToCheck.push(avatar.parts.arm_left_lower.getGlobalPosition());
-                        if (avatar.parts.arm_right_lower) pointsToCheck.push(avatar.parts.arm_right_lower.getGlobalPosition());
+
+                        if (avatar instanceof MeshAvatar) {
+                            // MeshAvatar collision zones
+                            const zones = avatar.getCollisionZones();
+                            zones.forEach(z => pointsToCheck.push(z)); // {x,y} objects
+                        } else {
+                            // Sprite Avatar
+                            if (avatar.parts.horn) pointsToCheck.push(avatar.parts.horn.getGlobalPosition());
+                            if (avatar.parts.arm_left_lower) pointsToCheck.push(avatar.parts.arm_left_lower.getGlobalPosition());
+                            if (avatar.parts.arm_right_lower) pointsToCheck.push(avatar.parts.arm_right_lower.getGlobalPosition());
+                        }
 
                         // Simple point in rect check
                         for (const p of pointsToCheck) {

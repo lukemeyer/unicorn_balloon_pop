@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Mesh Point Mapper</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: sans-serif;
+            background: #333;
+            color: #fff;
+        }
+
+        canvas {
+            display: block;
+            border: 2px solid #555;
+            background-image: linear-gradient(45deg, #444 25%, transparent 25%), linear-gradient(-45deg, #444 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #444 75%), linear-gradient(-45deg, transparent 75%, #444 75%);
+            background-size: 20px 20px;
+            cursor: crosshair;
+        }
+
+        #output {
+            width: 100%;
+            height: 200px;
+            background: #222;
+            color: #cfc;
+            border: 1px solid #444;
+            padding: 10px;
+            font-family: monospace;
+        }
+
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        button {
+            padding: 8px 12px;
+            cursor: pointer;
+            background: #555;
+            color: white;
+            border: none;
+            borderRadius: 4px;
+        }
+
+        button:hover {
+            background: #666;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="controls">
+        <button onclick="copyToClipboard()">Copy JSON</button>
+        <span>Drag points to align. Green = Selected. Cyan = Hover.</span>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <h3>Rest Pose Indices (JSON)</h3>
+    <textarea id="output" readonly></textarea>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const output = document.getElementById('output');
+
+        const imgSrc = '/unicorn_tpose.png';
+        const img = new Image();
+
+        // Default initial points (from MeshAvatar.js)
+        let points = {
+            nose: { x: 0.5, y: 0.15 },
+            left_eye: { x: 0.55, y: 0.12 },
+            right_eye: { x: 0.45, y: 0.12 },
+            left_shoulder: { x: 0.65, y: 0.25 },
+            right_shoulder: { x: 0.35, y: 0.25 },
+            left_elbow: { x: 0.8, y: 0.25 },
+            right_elbow: { x: 0.2, y: 0.25 },
+            left_wrist: { x: 0.95, y: 0.25 },
+            right_wrist: { x: 0.05, y: 0.25 },
+            left_hip: { x: 0.6, y: 0.5 },
+            right_hip: { x: 0.4, y: 0.5 },
+            left_knee: { x: 0.6, y: 0.75 },
+            right_knee: { x: 0.4, y: 0.75 },
+            left_ankle: { x: 0.6, y: 0.95 },
+            right_ankle: { x: 0.4, y: 0.95 },
+        };
+
+        // UI State
+        let selection = null;
+        let hover = null;
+        const RADIUS = 6;
+
+        img.onload = () => {
+            canvas.width = img.width;
+            canvas.height = img.height;
+            draw();
+            updateOutput();
+        };
+        img.src = imgSrc;
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+
+            // Draw connections
+            ctx.strokeStyle = 'rgba(255, 255, 0, 0.5)';
+            ctx.lineWidth = 2;
+            const connections = [
+                ['left_eye', 'nose'], ['right_eye', 'nose'],
+                ['left_shoulder', 'right_shoulder'],
+                ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'],
+                ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'],
+                ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'],
+                ['left_hip', 'right_hip'],
+                ['left_hip', 'left_knee'], ['left_knee', 'left_ankle'],
+                ['right_hip', 'right_knee'], ['right_knee', 'right_ankle']
+            ];
+
+            connections.forEach(([p1, p2]) => {
+                const a = points[p1];
+                const b = points[p2];
+                if (a && b) {
+                    ctx.beginPath();
+                    ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
+                    ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
+                    ctx.stroke();
+                }
+            });
+
+            // Draw points
+            for (let key in points) {
+                const p = points[key];
+                const x = p.x * canvas.width;
+                const y = p.y * canvas.height;
+
+                const isSelected = selection === key;
+                const isHover = hover === key;
+
+                ctx.beginPath();
+                ctx.arc(x, y, RADIUS, 0, Math.PI * 2);
+                ctx.fillStyle = isSelected ? '#00ff00' : (isHover ? 'cyan' : 'red');
+                ctx.fill();
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Text Label
+                ctx.fillStyle = 'white';
+                ctx.font = '12px sans-serif';
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 2;
+                ctx.strokeText(key, x + 10, y + 4);
+                ctx.fillText(key, x + 10, y + 4);
+            }
+        }
+
+        // Interaction
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            // Scale based on CSS vs Canvas size if different, but here usually 1:1 or fitted
+            // Assuming simplified view
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            return {
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY
+            };
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            const pos = getMousePos(e);
+
+            if (selection) {
+                // Dragging
+                const p = points[selection];
+                p.x = Math.max(0, Math.min(1, pos.x / canvas.width));
+                p.y = Math.max(0, Math.min(1, pos.y / canvas.height));
+                updateOutput();
+                draw();
+                return;
+            }
+
+            // Hit test for hover
+            let hit = null;
+            for (let key in points) {
+                const p = points[key];
+                const px = p.x * canvas.width;
+                const py = p.y * canvas.height;
+                const dist = Math.sqrt((pos.x - px) ** 2 + (pos.y - py) ** 2);
+                if (dist <= RADIUS + 2) {
+                    hit = key;
+                    break;
+                }
+            }
+
+            if (hit !== hover) {
+                hover = hit;
+                draw();
+            }
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (hover) {
+                selection = hover;
+                draw();
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (selection) {
+                selection = null;
+                draw();
+            }
+        });
+
+        function updateOutput() {
+            output.value = JSON.stringify(points, null, 2);
+        }
+
+        function copyToClipboard() {
+            output.select();
+            document.execCommand('copy');
+            alert("JSON copied to clipboard!");
+        }
+
+    </script>
+</body>
+
+</html>
