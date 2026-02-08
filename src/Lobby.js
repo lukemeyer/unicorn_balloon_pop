@@ -1,10 +1,11 @@
 import { Container, Text, TextStyle, Graphics } from 'pixi.js';
 
 export class Lobby extends Container {
-    constructor(onStart, onToggleSource) {
+    constructor(onStart, onToggleSource, onToggleBackground) {
         super();
         this.onStart = onStart;
         this.onToggleSource = onToggleSource;
+        this.onToggleBackground = onToggleBackground;
         this.init();
     }
 
@@ -100,6 +101,27 @@ export class Lobby extends Container {
 
         this.addChild(this.toggleButton);
 
+        // Toggle Background Button
+        this.bgButton = new Container();
+        this.bgButton.interactive = true;
+        this.bgButton.cursor = 'pointer';
+        this.bgButton.x = 1100;
+        this.bgButton.y = 110; // Below the first toggle
+
+        const bgBtnGraphics = new Graphics();
+        this.drawToggleButton(bgBtnGraphics, 0x333333);
+        this.bgButton.addChild(bgBtnGraphics);
+
+        this.bgToggleText = new Text({ text: 'Switch to Background', style: { fontFamily: 'Arial', fontSize: 20, fill: 'white' } });
+        this.bgToggleText.anchor.set(0.5);
+        this.bgButton.addChild(this.bgToggleText);
+
+        this.bgButton.on('pointerdown', () => {
+            if (this.onToggleBackground) this.onToggleBackground();
+        });
+
+        this.addChild(this.bgButton);
+
         // Progress Ring
         this.progressRing = new Graphics();
         this.startButton.addChild(this.progressRing);
@@ -126,6 +148,12 @@ export class Lobby extends Container {
     setToggleState(isCamera) {
         if (this.toggleText) {
             this.toggleText.text = isCamera ? 'Switch to Video' : 'Switch to Camera';
+        }
+    }
+
+    setBackgroundState(isBackground) {
+        if (this.bgToggleText) {
+            this.bgToggleText.text = isBackground ? 'Switch to AR' : 'Switch to Background';
         }
     }
 

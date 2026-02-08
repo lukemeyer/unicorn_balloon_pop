@@ -24,7 +24,7 @@ export class MeshAvatar extends Container {
         // Debug graphics to show keypoints
         this.debug = new Graphics();
         this.addChild(this.debug);
-        this.debug.visible = true;
+        this.debug.visible = false; // Default to false
         this.debugTexts = {}; // Cache for label text objects
         this.debugTextStyle = new TextStyle({
             fontSize: 10,
@@ -47,27 +47,21 @@ export class MeshAvatar extends Container {
         // These approximate the position of joints in the 'unicorn_tpose.png'
         // We assume the image is a standard T-Pose centered.
         this.restPoseIndices = {
-            nose: { x: 0.5009, y: 0.2941 },
+            nose: { x: 0.4996873045653533, y: 0.32389785825620104 },
             left_eye: { x: 0.5448, y: 0.2677 },
             right_eye: { x: 0.4551, y: 0.2682 },
-
-            left_shoulder: { x: 0.5794, y: 0.3953 },
-            right_shoulder: { x: 0.4108, y: 0.3963 },
-
-            left_elbow: { x: 0.7017, y: 0.4117 },
-            right_elbow: { x: 0.3162, y: 0.4112 },
-
-            left_wrist: { x: 0.7811, y: 0.4150 },
-            right_wrist: { x: 0.2183, y: 0.4155 },
-
-            left_hip: { x: 0.5877, y: 0.6233 },
-            right_hip: { x: 0.4147, y: 0.6209 },
-
-            left_knee: { x: 0.5579, y: 0.7538 },
-            right_knee: { x: 0.4346, y: 0.7509 },
-
-            left_ankle: { x: 0.5643, y: 0.8814 },
-            right_ankle: { x: 0.4317, y: 0.8814 },
+            left_shoulder: { x: 0.6097560975609756, y: 0.4556737929840091 },
+            right_shoulder: { x: 0.40963101938711693, y: 0.4569053437758578 },
+            left_elbow: { x: 0.7023139462163852, y: 0.4532106914003117 },
+            right_elbow: { x: 0.3145716072545341, y: 0.4495160390247657 },
+            left_wrist: { x: 0.7636022514071295, y: 0.4544422421921604 },
+            right_wrist: { x: 0.16823014383989993, y: 0.4458213866492197 },
+            left_hip: { x: 0.5872420262664165, y: 0.6441010641368561 },
+            right_hip: { x: 0.42338961851156975, y: 0.6441010641368561 },
+            left_knee: { x: 0.5884928080050031, y: 0.7586352877787828 },
+            right_knee: { x: 0.41588492808005, y: 0.7512459830276906 },
+            left_ankle: { x: 0.5997498436522827, y: 0.9002636288413801 },
+            right_ankle: { x: 0.41088180112570355, y: 0.8990320780495314 },
         };
 
         // Remove Eyes from binding to prevent face tearing (Head follows Nose)
@@ -121,18 +115,18 @@ export class MeshAvatar extends Container {
         const width = this.texture.width;
         const height = this.texture.height;
 
-        // Define Bones (Name -> {start, end})
+        // Define Bones (Name -> {start, end, radius})
         this.boneDef = [
-            { name: 'torso', start: 'hip_mid', end: 'shoulder_mid' },
-            { name: 'head', start: 'shoulder_mid', end: 'nose' },
-            { name: 'left_upper_arm', start: 'left_shoulder', end: 'left_elbow' },
-            { name: 'left_lower_arm', start: 'left_elbow', end: 'left_wrist' },
-            { name: 'right_upper_arm', start: 'right_shoulder', end: 'right_elbow' },
-            { name: 'right_lower_arm', start: 'right_elbow', end: 'right_wrist' },
-            { name: 'left_upper_leg', start: 'left_hip', end: 'left_knee' },
-            { name: 'left_lower_leg', start: 'left_knee', end: 'left_ankle' },
-            { name: 'right_upper_leg', start: 'right_hip', end: 'right_knee' },
-            { name: 'right_lower_leg', start: 'right_knee', end: 'right_ankle' }
+            { name: 'torso', start: 'hip_mid', end: 'shoulder_mid', radius: 0.2 }, // Core needs to grab body
+            { name: 'head', start: 'shoulder_mid', end: 'nose', radius: 0.25 },   // Head needs to grab ears/horn
+            { name: 'left_upper_arm', start: 'left_shoulder', end: 'left_elbow', radius: 0.1 },
+            { name: 'left_lower_arm', start: 'left_elbow', end: 'left_wrist', radius: 0.1 },
+            { name: 'right_upper_arm', start: 'right_shoulder', end: 'right_elbow', radius: 0.1 },
+            { name: 'right_lower_arm', start: 'right_elbow', end: 'right_wrist', radius: 0.1 },
+            { name: 'left_upper_leg', start: 'left_hip', end: 'left_knee', radius: 0.1 },
+            { name: 'left_lower_leg', start: 'left_knee', end: 'left_ankle', radius: 0.1 },
+            { name: 'right_upper_leg', start: 'right_hip', end: 'right_knee', radius: 0.1 },
+            { name: 'right_lower_leg', start: 'right_knee', end: 'right_ankle', radius: 0.1 }
         ];
 
         // Virtual "Mid" points for weighting calculation
@@ -169,7 +163,8 @@ export class MeshAvatar extends Container {
 
                 // Weighting Threshold: Ignore bones that are too far away
                 // This prevents the Arm from influencing the Head or vice-versa.
-                if (dist > 0.15) continue; // 15% of screen size max influence
+                const threshold = bone.radius || 0.1;
+                if (dist > threshold) continue;
 
                 // Sharper falloff for bones (Power 6 for very tight local influence)
                 const w = 1 / (dist * dist * dist * dist * dist * dist + 0.000001);

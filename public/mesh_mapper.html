@@ -2,232 +2,931 @@
 <html>
 
 <head>
-    <title>Mesh Point Mapper</title>
+    <title>Mesh Avatar Mapper</title>
     <style>
         body {
             margin: 0;
             padding: 20px;
             font-family: sans-serif;
+            background: #222;
+            color: #eee;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        .container {
+            display: flex;
+            gap: 20px;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .canvas-container {
+            position: relative;
+            flex: 1;
             background: #333;
-            color: #fff;
+            border: 1px solid #555;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
         }
 
         canvas {
-            display: block;
-            border: 2px solid #555;
-            background-image: linear-gradient(45deg, #444 25%, transparent 25%), linear-gradient(-45deg, #444 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #444 75%), linear-gradient(-45deg, transparent 75%, #444 75%);
-            background-size: 20px 20px;
-            cursor: crosshair;
+            max-width: 100%;
+            max-height: 100%;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
         }
 
-        #output {
+        #editorCanvas {
+            background-image:
+                linear-gradient(45deg, #444 25%, transparent 25%),
+                linear-gradient(-45deg, #444 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #444 75%),
+                linear-gradient(-45deg, transparent 75%, #444 75%);
+            background-size: 20px 20px;
+            background-color: #333;
+        }
+
+        textarea {
             width: 100%;
-            height: 200px;
-            background: #222;
-            color: #cfc;
+            height: 150px;
+            background: #111;
+            color: #0f0;
             border: 1px solid #444;
-            padding: 10px;
             font-family: monospace;
+            font-size: 12px;
+            resize: vertical;
         }
 
         .controls {
-            margin-bottom: 20px;
             display: flex;
             gap: 10px;
-            align-items: center;
+            padding: 10px;
+            background: #333;
+            border-bottom: 1px solid #444;
         }
 
         button {
-            padding: 8px 12px;
-            cursor: pointer;
+            padding: 8px 16px;
             background: #555;
             color: white;
             border: none;
-            borderRadius: 4px;
+            border-radius: 4px;
+            cursor: pointer;
         }
 
         button:hover {
             background: #666;
         }
+
+        h2 {
+            margin: 0 0 10px 0;
+            font-size: 1.2em;
+        }
+
+        #videoSource {
+            display: none;
+        }
+
+        .status {
+            font-size: 12px;
+            color: #aaa;
+        }
     </style>
+
+    <!-- Dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.x/dist/pixi.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
 </head>
 
 <body>
+
     <div class="controls">
         <button onclick="copyToClipboard()">Copy JSON</button>
-        <span>Drag points to align. Green = Selected. Cyan = Hover.</span>
+        <button onclick="importJSON()">Import JSON</button>
+        <select id="weightVisBone" onchange="drawEditor()">
+            <option value="">No Weight Vis</option>
+        </select>
+        <button onclick="resetPoints()">Reset</button>
+        <span class="status" id="status">Loading libraries...</span>
     </div>
 
-    <canvas id="canvas"></canvas>
+    <div class="container">
+        <!-- Left Panel: Editor -->
+        <div class="panel">
+            <h2>Rest Pose Editor</h2>
+            <div class="canvas-container">
+                <canvas id="editorCanvas"></canvas>
+            </div>
+            <textarea id="output" readonly></textarea>
+        </div>
 
-    <h3>Rest Pose Indices (JSON)</h3>
-    <textarea id="output" readonly></textarea>
+        <!-- Middle Panel: Inspector -->
+        <div id="inspectorPanel" class="panel"
+            style="flex: 0 0 300px; display: none; border-left: 1px solid #444; background: #222;">
+            <h2>Weight Inspector</h2>
+            <div style="padding: 10px;">
+                <div>Vertex: <span id="inspectorVertexId">None</span></div>
+                <div id="inspectorBones" style="margin-top: 10px; max-height: 400px; overflow-y: auto;"></div>
+            </div>
+        </div>
+
+        <!-- Right Panel: Preview -->
+        <div class="panel">
+            <h2>Live Preview</h2>
+            <div class="canvas-container" id="previewContainer">
+                <!-- PIXI App will attach here -->
+            </div>
+            <div style="height: 150px; background: #000; display: flex; align-items: center; justify-content: center;">
+                <video id="videoSource" src="/camera_placeholder_one.mp4" loop playsinline muted></video>
+                <span style="color: #666;">Video Source Playing (Hidden)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Logger Script -->
+    <script>
+        <!-- Logger Script Removed -->
+    </script>
 
     <script>
-        const canvas = document.getElementById('canvas');
-        const ctx = canvas.getContext('2d');
-        const output = document.getElementById('output');
+        // --- Configuration ---
+        const IMG_SRC = '/unicorn_tpose.png';
+        const VIDEO_SRC = '/camera_placeholder_one.mp4';
 
-        const imgSrc = '/unicorn_tpose.png';
-        const img = new Image();
+        // --- Globals ---
+        let editorCanvas, ctx;
+        let pixiApp, meshAvatar;
+        let detector, videoElement;
+        let points = {}; // Current Rest Indices
+        let initialTexture;
 
-        // Default initial points (from MeshAvatar.js)
-        let points = {
-            nose: { x: 0.5, y: 0.15 },
-            left_eye: { x: 0.55, y: 0.12 },
-            right_eye: { x: 0.45, y: 0.12 },
-            left_shoulder: { x: 0.65, y: 0.25 },
-            right_shoulder: { x: 0.35, y: 0.25 },
-            left_elbow: { x: 0.8, y: 0.25 },
-            right_elbow: { x: 0.2, y: 0.25 },
-            left_wrist: { x: 0.95, y: 0.25 },
-            right_wrist: { x: 0.05, y: 0.25 },
-            left_hip: { x: 0.6, y: 0.5 },
-            right_hip: { x: 0.4, y: 0.5 },
-            left_knee: { x: 0.6, y: 0.75 },
-            right_knee: { x: 0.4, y: 0.75 },
-            left_ankle: { x: 0.6, y: 0.95 },
-            right_ankle: { x: 0.4, y: 0.95 },
+        // Default points (will be populated from MeshAvatar.js logic or hardcoded backup)
+        // Using the ones from MeshAvatar.js reference
+        const defaultPoints = {
+            nose: { x: 0.4996873045653533, y: 0.32389785825620104 },
+            left_eye: { x: 0.5448, y: 0.2677 },
+            right_eye: { x: 0.4551, y: 0.2682 },
+            left_shoulder: { x: 0.6097560975609756, y: 0.4556737929840091 },
+            right_shoulder: { x: 0.40963101938711693, y: 0.4569053437758578 },
+            left_elbow: { x: 0.7023139462163852, y: 0.4532106914003117 },
+            right_elbow: { x: 0.3145716072545341, y: 0.4495160390247657 },
+            left_wrist: { x: 0.7636022514071295, y: 0.4544422421921604 },
+            right_wrist: { x: 0.16823014383989993, y: 0.4458213866492197 },
+            left_hip: { x: 0.5872420262664165, y: 0.6441010641368561 },
+            right_hip: { x: 0.42338961851156975, y: 0.6441010641368561 },
+            left_knee: { x: 0.5884928080050031, y: 0.7586352877787828 },
+            right_knee: { x: 0.41588492808005, y: 0.7512459830276906 },
+            left_ankle: { x: 0.5997498436522827, y: 0.9002636288413801 },
+            right_ankle: { x: 0.41088180112570355, y: 0.8990320780495314 },
         };
 
-        // UI State
-        let selection = null;
-        let hover = null;
-        const RADIUS = 6;
+        // Deep copy for reset
+        points = JSON.parse(JSON.stringify(defaultPoints));
 
-        img.onload = () => {
-            canvas.width = img.width;
-            canvas.height = img.height;
-            draw();
-            updateOutput();
+        // --- Utils Class (Ported) ---
+        const Utils = {
+            getDistance: (p1, p2) => Math.hypot(p1.x - p2.x, p1.y - p2.y),
+            getAngle: (p1, p2) => Math.atan2(p2.y - p1.y, p2.x - p1.x),
+            lerp: (a, b, t) => a + (b - a) * t
         };
-        img.src = imgSrc;
 
-        function draw() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0);
+        // --- MeshAvatar Logic (Ported & Simplified) ---
+        class MeshAvatar {
+            constructor(texture, indices) {
+                this.container = new PIXI.Container();
+                this.texture = texture;
+                this.verticesX = 40;
+                this.verticesY = 40;
 
-            // Draw connections
-            ctx.strokeStyle = 'rgba(255, 255, 0, 0.5)';
+                // Store indices immediately so they are available for initVertices
+                this.restPoseIndices = JSON.parse(JSON.stringify(indices));
+                this.customWeights = {}; // { vertexIndex: [ {name, value} ] }
+
+                this.mesh = new PIXI.SimplePlane(this.texture, this.verticesX, this.verticesY);
+                this.container.addChild(this.mesh);
+
+                if (this.texture.baseTexture.valid) {
+                    this.initVertices();
+                } else {
+                    this.texture.baseTexture.once('loaded', () => this.initVertices());
+                }
+
+                // Internal State
+                this.smooth = null;
+            }
+
+            setVertexWeights(index, weights) {
+                this.customWeights[index] = weights;
+                // Re-calculate weights for this vertex (or all)
+                this.calculateBoneWeights(); // naive/fast enough?
+                // Actually we just need to update vertexWeights[index/2]
+                // But calculateBoneWeights rebuilds the whole list. 40x40=1600 vertices. Fast enough.
+            }
+
+            initVertices() {
+                console.log('initVertices called. this:', this);
+                console.log('this.restPoseIndices:', this.restPoseIndices);
+                this.initialVertices = [];
+                // SimplePlane v7: geometry.getBuffer('aVertexPosition')
+                const buffer = this.mesh.geometry.getBuffer('aVertexPosition');
+                if (buffer) {
+                    for (let i = 0; i < buffer.data.length; i++) {
+                        this.initialVertices.push(buffer.data[i]);
+                    }
+                    console.log('Calling updateRestPose with:', this.restPoseIndices);
+                    if (this.restPoseIndices === undefined) console.error('restPoseIndices is UNDEFINED in initVertices!');
+                    this.updateRestPose(this.restPoseIndices);
+                } else {
+                    console.error("No aVertexPosition buffer found on SimplePlane geometry", this.mesh.geometry);
+                }
+            }
+
+            updateRestPose(indices) {
+                console.log('updateRestPose called with:', indices);
+                if (indices === undefined) {
+                    console.error('updateRestPose received UNDEFINED indices');
+                    // Prevent crash to see subsequent logs?
+                    return;
+                }
+                this.restPoseIndices = JSON.parse(JSON.stringify(indices));
+
+                // Cleanup removed eyes keys if present in UI but not logic
+                // The UI might need them for visual editing
+
+                // Calculate Rest Lengths
+                const getDistData = (p1, p2) => {
+                    if (!this.restPoseIndices[p1] || !this.restPoseIndices[p2]) return 0;
+                    const dx = (this.restPoseIndices[p2].x - this.restPoseIndices[p1].x) * this.texture.width;
+                    const dy = (this.restPoseIndices[p2].y - this.restPoseIndices[p1].y) * this.texture.height;
+                    return Math.sqrt(dx * dx + dy * dy);
+                };
+
+                this.restLengths = {
+                    torso: getDistData('left_hip', 'left_shoulder'),
+                    upperArm: getDistData('left_shoulder', 'left_elbow'),
+                    lowerArm: getDistData('left_elbow', 'left_wrist'),
+                    upperLeg: getDistData('left_hip', 'left_knee'),
+                    lowerLeg: getDistData('left_knee', 'left_ankle')
+                };
+
+                // Calculate Rest Angles
+                const getAngleData = (p1, p2) => {
+                    if (!this.restPoseIndices[p1] || !this.restPoseIndices[p2]) return 0;
+                    const dy = (this.restPoseIndices[p2].y - this.restPoseIndices[p1].y) * this.texture.height;
+                    const dx = (this.restPoseIndices[p2].x - this.restPoseIndices[p1].x) * this.texture.width;
+                    return Math.atan2(dy, dx);
+                };
+
+                this.restAngles = {
+                    left_upperArm: getAngleData('left_shoulder', 'left_elbow'),
+                    left_lowerArm: getAngleData('left_elbow', 'left_wrist'),
+                    right_upperArm: getAngleData('right_shoulder', 'right_elbow'),
+                    right_lowerArm: getAngleData('right_elbow', 'right_wrist'),
+                    left_upperLeg: getAngleData('left_hip', 'left_knee'),
+                    left_lowerLeg: getAngleData('left_knee', 'left_ankle'),
+                    right_upperLeg: getAngleData('right_hip', 'right_knee'),
+                    right_lowerLeg: getAngleData('right_knee', 'right_ankle'),
+                    torso: getAngleData('left_hip', 'left_shoulder')
+                };
+
+                this.vertexWeights = [];
+                this.calculateBoneWeights();
+            }
+
+            calculateBoneWeights() {
+                const width = this.texture.width;
+                const height = this.texture.height;
+
+                this.boneDef = [
+                    { name: 'torso', start: 'hip_mid', end: 'shoulder_mid', radius: 0.2 },
+                    { name: 'head', start: 'shoulder_mid', end: 'nose', radius: 0.25 },
+                    { name: 'left_upper_arm', start: 'left_shoulder', end: 'left_elbow', radius: 0.1 },
+                    { name: 'left_lower_arm', start: 'left_elbow', end: 'left_wrist', radius: 0.1 },
+                    { name: 'right_upper_arm', start: 'right_shoulder', end: 'right_elbow', radius: 0.1 },
+                    { name: 'right_lower_arm', start: 'right_elbow', end: 'right_wrist', radius: 0.1 },
+                    { name: 'left_upper_leg', start: 'left_hip', end: 'left_knee', radius: 0.1 },
+                    { name: 'left_lower_leg', start: 'left_knee', end: 'left_ankle', radius: 0.1 },
+                    { name: 'right_upper_leg', start: 'right_hip', end: 'right_knee', radius: 0.1 },
+                    { name: 'right_lower_leg', start: 'right_knee', end: 'right_ankle', radius: 0.1 }
+                ];
+
+                const getPt = (name) => {
+                    if (name === 'hip_mid') return {
+                        x: (this.restPoseIndices.left_hip.x + this.restPoseIndices.right_hip.x) / 2,
+                        y: (this.restPoseIndices.left_hip.y + this.restPoseIndices.right_hip.y) / 2
+                    };
+                    if (name === 'shoulder_mid') return {
+                        x: (this.restPoseIndices.left_shoulder.x + this.restPoseIndices.right_shoulder.x) / 2,
+                        y: (this.restPoseIndices.left_shoulder.y + this.restPoseIndices.right_shoulder.y) / 2
+                    };
+                    return this.restPoseIndices[name] || { x: 0, y: 0 };
+                };
+
+                const distToSegment = (p, v, w) => {
+                    const l2 = (w.x - v.x) ** 2 + (w.y - v.y) ** 2;
+                    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+                    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+                    t = Math.max(0, Math.min(1, t));
+                    return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+                };
+
+                for (let i = 0; i < this.initialVertices.length; i += 2) {
+                    // Check custom weights first
+                    const vIndex = i / 2;
+                    if (this.customWeights[vIndex]) {
+                        this.vertexWeights.push(this.customWeights[vIndex]);
+                        continue;
+                    }
+
+                    const nx = this.initialVertices[i] / width;
+                    const ny = this.initialVertices[i + 1] / height;
+                    const p = { x: nx, y: ny };
+
+                    const weights = [];
+                    for (const bone of this.boneDef) {
+                        const start = getPt(bone.start);
+                        const end = getPt(bone.end);
+                        const dist = distToSegment(p, start, end);
+                        const threshold = bone.radius || 0.1;
+                        if (dist > threshold) continue;
+                        const w = 1 / (dist * dist * dist * dist * dist * dist + 0.000001);
+                        weights.push({ name: bone.name, value: w });
+                    }
+
+                    if (weights.length === 0) {
+                        let closest = null, minDist = Infinity;
+                        for (const bone of this.boneDef) {
+                            const start = getPt(bone.start);
+                            const end = getPt(bone.end);
+                            const dist = distToSegment(p, start, end);
+                            if (dist < minDist) { minDist = dist; closest = bone; }
+                        }
+                        if (closest) weights.push({ name: closest.name, value: 1 });
+                    } else {
+                        weights.sort((a, b) => b.value - a.value);
+                        weights.splice(2);
+                    }
+
+                    let totalWeight = 0;
+                    for (const w of weights) totalWeight += w.value;
+                    this.vertexWeights.push(weights.map(w => ({ name: w.name, value: w.value / totalWeight })));
+                }
+            }
+
+            update(pose) {
+                if (!pose || !pose.keypoints) return;
+                const kp = {};
+                pose.keypoints.forEach(k => kp[k.name] = k);
+
+                // Helper to safely get keypoint or fallback
+                const getKp = (name) => kp[name] || { x: 0, y: 0, score: 0 };
+
+                if (!this.smooth) {
+                    this.smooth = { scale: 1, root: { x: 0, y: 0 }, angles: { ...this.restAngles } };
+                }
+
+                // 1. Determine Global Scale & Position
+                const userLeftTorsoLen = Utils.getDistance(kp.left_hip, kp.left_shoulder);
+                const userRightTorsoLen = Utils.getDistance(kp.right_hip, kp.right_shoulder);
+                const userTorsoLen = (userLeftTorsoLen + userRightTorsoLen) / 2;
+                const targetScale = userTorsoLen / (this.restLengths.torso || 100); // safety div
+                const alpha = 0.2;
+                this.smooth.scale = Utils.lerp(this.smooth.scale, targetScale, alpha);
+
+                const userMidHip = { x: (kp.left_hip.x + kp.right_hip.x) / 2, y: (kp.left_hip.y + kp.right_hip.y) / 2 };
+                this.smooth.root.x = Utils.lerp(this.smooth.root.x, userMidHip.x, alpha);
+                this.smooth.root.y = Utils.lerp(this.smooth.root.y, userMidHip.y, alpha);
+
+                // Construct Skeleton
+                const targetPoints = {};
+                const project = (start, angle, lengthMapKey) => ({
+                    x: start.x + Math.cos(angle) * (this.restLengths[lengthMapKey] * this.smooth.scale),
+                    y: start.y + Math.sin(angle) * (this.restLengths[lengthMapKey] * this.smooth.scale)
+                });
+
+                // Hips
+                const hipVector = Utils.getAngle(kp.left_hip, kp.right_hip);
+                const restHipWidth = (this.restPoseIndices.left_hip.x - this.restPoseIndices.right_hip.x) * this.texture.width * this.smooth.scale;
+                targetPoints.left_hip = { x: this.smooth.root.x + Math.cos(hipVector) * (restHipWidth / 2), y: this.smooth.root.y + Math.sin(hipVector) * (restHipWidth / 2) };
+                targetPoints.right_hip = { x: this.smooth.root.x - Math.cos(hipVector) * (restHipWidth / 2), y: this.smooth.root.y - Math.sin(hipVector) * (restHipWidth / 2) };
+
+                // Torso
+                const userMidShoulder = { x: (kp.left_shoulder.x + kp.right_shoulder.x) / 2, y: (kp.left_shoulder.y + kp.right_shoulder.y) / 2 };
+                const targetTorsoAngle = Utils.getAngle(userMidHip, userMidShoulder);
+                this.smooth.angles.torso = Utils.lerp(this.smooth.angles.torso, targetTorsoAngle, alpha);
+                const targetMidShoulder = {
+                    x: this.smooth.root.x + Math.cos(this.smooth.angles.torso) * (this.restLengths.torso * this.smooth.scale),
+                    y: this.smooth.root.y + Math.sin(this.smooth.angles.torso) * (this.restLengths.torso * this.smooth.scale)
+                };
+
+                // Shoulders
+                const shoulderVector = Utils.getAngle(kp.left_shoulder, kp.right_shoulder);
+                const restShoulderWidth = (this.restPoseIndices.left_shoulder.x - this.restPoseIndices.right_shoulder.x) * this.texture.width * this.smooth.scale;
+                targetPoints.left_shoulder = { x: targetMidShoulder.x + Math.cos(shoulderVector) * (restShoulderWidth / 2), y: targetMidShoulder.y + Math.sin(shoulderVector) * (restShoulderWidth / 2) };
+                targetPoints.right_shoulder = { x: targetMidShoulder.x - Math.cos(shoulderVector) * (restShoulderWidth / 2), y: targetMidShoulder.y - Math.sin(shoulderVector) * (restShoulderWidth / 2) };
+
+                // Nose
+                if (kp.nose) {
+                    const headAngle = Utils.getAngle(userMidShoulder, kp.nose);
+                    // dist midShoudler -> nose
+                    const midS = { x: (this.restPoseIndices.left_shoulder.x + this.restPoseIndices.right_shoulder.x) / 2, y: (this.restPoseIndices.left_shoulder.y + this.restPoseIndices.right_shoulder.y) / 2 };
+                    const rNose = this.restPoseIndices.nose;
+                    const restNeckLen = Math.hypot((midS.x - rNose.x) * this.texture.width, (midS.y - rNose.y) * this.texture.height);
+
+                    targetPoints.nose = {
+                        x: targetMidShoulder.x + Math.cos(headAngle) * (restNeckLen * this.smooth.scale),
+                        y: targetMidShoulder.y + Math.sin(headAngle) * (restNeckLen * this.smooth.scale)
+                    };
+                }
+
+                // Limbs
+                const updateLimb = (side, part, parentPart, angleName, userStart, userEnd) => {
+                    let target = this.restAngles[angleName];
+                    if (userStart && userStart.score > 0.4 && userEnd && userEnd.score > 0.4) {
+                        const rawAngle = Utils.getAngle(userStart, userEnd);
+                        // Outlier rejection omitted for brevity in tool
+                        target = rawAngle;
+                    }
+                    // Smooth
+                    if (this.smooth.angles[angleName] === undefined) this.smooth.angles[angleName] = target;
+                    let current = this.smooth.angles[angleName];
+                    let diff = target - current;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    this.smooth.angles[angleName] = current + diff * alpha;
+
+                    targetPoints[part] = project(targetPoints[parentPart], this.smooth.angles[angleName], angleName.includes('upper') ? (angleName.includes('Arm') ? 'upperArm' : 'upperLeg') : (angleName.includes('Arm') ? 'lowerArm' : 'lowerLeg'));
+                };
+
+                ['left', 'right'].forEach(side => {
+                    const userSide = side === 'left' ? 'right' : 'left'; // Mirroring
+                    updateLimb(side, `${side}_elbow`, `${side}_shoulder`, `${side}_upperArm`, kp[`${userSide}_shoulder`], kp[`${userSide}_elbow`]);
+                    updateLimb(side, `${side}_wrist`, `${side}_elbow`, `${side}_lowerArm`, kp[`${userSide}_elbow`], kp[`${userSide}_wrist`]);
+                    updateLimb(side, `${side}_knee`, `${side}_hip`, `${side}_upperLeg`, kp[`${userSide}_hip`], kp[`${userSide}_knee`]);
+                    updateLimb(side, `${side}_ankle`, `${side}_knee`, `${side}_lowerLeg`, kp[`${userSide}_knee`], kp[`${userSide}_ankle`]);
+                });
+
+                // Bone Transforms
+                const boneTransforms = {};
+                const getRestPt = (name) => {
+                    if (name === 'hip_mid') return { x: (this.restPoseIndices.left_hip.x + this.restPoseIndices.right_hip.x) / 2 * this.texture.width, y: (this.restPoseIndices.left_hip.y + this.restPoseIndices.right_hip.y) / 2 * this.texture.height };
+                    if (name === 'shoulder_mid') return { x: (this.restPoseIndices.left_shoulder.x + this.restPoseIndices.right_shoulder.x) / 2 * this.texture.width, y: (this.restPoseIndices.left_shoulder.y + this.restPoseIndices.right_shoulder.y) / 2 * this.texture.height };
+                    return { x: this.restPoseIndices[name].x * this.texture.width, y: this.restPoseIndices[name].y * this.texture.height };
+                };
+
+                const computeBone = (boneName, startKey, endKey, angleKey, targetStartPt) => {
+                    const restStart = getRestPt(startKey);
+                    const restEnd = getRestPt(endKey);
+                    const restAngle = Math.atan2(restEnd.y - restStart.y, restEnd.x - restStart.x);
+                    const targetAngle = this.smooth.angles[angleKey] || restAngle;
+                    boneTransforms[boneName] = { restStart, restAngle, targetStart: targetStartPt, targetAngle, scale: this.smooth.scale };
+                };
+
+                const targetMidHip = { x: (targetPoints.left_hip.x + targetPoints.right_hip.x) / 2, y: (targetPoints.left_hip.y + targetPoints.right_hip.y) / 2 };
+                computeBone('torso', 'hip_mid', 'shoulder_mid', 'torso', targetMidHip);
+                computeBone('head', 'shoulder_mid', 'nose', 'torso', targetMidShoulder);
+
+                ['left', 'right'].forEach(side => {
+                    computeBone(`${side}_upper_arm`, `${side}_shoulder`, `${side}_elbow`, `${side}_upperArm`, targetPoints[`${side}_shoulder`]);
+                    computeBone(`${side}_lower_arm`, `${side}_elbow`, `${side}_wrist`, `${side}_lowerArm`, targetPoints[`${side}_elbow`]);
+                    computeBone(`${side}_upper_leg`, `${side}_hip`, `${side}_knee`, `${side}_upperLeg`, targetPoints[`${side}_hip`]);
+                    computeBone(`${side}_lower_leg`, `${side}_knee`, `${side}_ankle`, `${side}_lowerLeg`, targetPoints[`${side}_knee`]);
+                });
+
+                // Apply
+                if (!this.vertexWeights || !this.initialVertices || this.initialVertices.length === 0) return;
+
+                const buffer = this.mesh.geometry.getBuffer('aVertexPosition');
+                if (!buffer) return;
+
+                for (let i = 0; i < this.vertexWeights.length; i++) {
+                    const vertexIndex = i * 2;
+                    const originalX = this.initialVertices[vertexIndex];
+                    const originalY = this.initialVertices[vertexIndex + 1];
+                    let finalX = 0, finalY = 0;
+                    const weights = this.vertexWeights[i];
+
+                    for (const w of weights) {
+                        const bone = boneTransforms[w.name];
+                        if (!bone) { finalX += originalX * w.value; finalY += originalY * w.value; continue; }
+
+                        const vx = originalX - bone.restStart.x;
+                        const vy = originalY - bone.restStart.y;
+                        const localX = vx * Math.cos(-bone.restAngle) - vy * Math.sin(-bone.restAngle);
+                        const localY = vx * Math.sin(-bone.restAngle) + vy * Math.cos(-bone.restAngle);
+                        const scaledX = localX * bone.scale;
+                        const scaledY = localY * bone.scale;
+                        const rotatedX = scaledX * Math.cos(bone.targetAngle) - scaledY * Math.sin(bone.targetAngle);
+                        const rotatedY = scaledX * Math.sin(bone.targetAngle) + scaledY * Math.cos(bone.targetAngle);
+                        finalX += (rotatedX + bone.targetStart.x) * w.value;
+                        finalY += (rotatedY + bone.targetStart.y) * w.value;
+                    }
+                    buffer.data[vertexIndex] = finalX;
+                    buffer.data[vertexIndex + 1] = finalY;
+                }
+                buffer.update();
+            }
+        }
+
+        // --- Editor Logic ---
+        function initEditor(img) {
+            editorCanvas = document.getElementById('editorCanvas');
+            ctx = editorCanvas.getContext('2d');
+            editorCanvas.width = img.width;
+            editorCanvas.height = img.height;
+
+            drawEditor();
+
+            // Editor Interaction
+            let selection = null; // Control Point name
+            let selectedVertex = null; // Grid Vertex Index
+            const RADIUS = 8;
+
+            function getMousePos(e) {
+                const rect = editorCanvas.getBoundingClientRect();
+                const scaleX = editorCanvas.width / rect.width;
+                const scaleY = editorCanvas.height / rect.height;
+                return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
+            }
+
+            editorCanvas.addEventListener('mousedown', e => {
+                const pos = getMousePos(e);
+                console.log('mousedown', pos);
+                let hit = false;
+
+                // 1. Check Control Points
+                for (let key in points) {
+                    const p = points[key];
+                    if (Math.hypot(pos.x - p.x * editorCanvas.width, pos.y - p.y * editorCanvas.height) < RADIUS) {
+                        selection = key;
+                        selectedVertex = null;
+                        hit = true;
+                        console.log('Selected Control Point:', key);
+                        break;
+                    }
+                }
+
+                // 2. Check Vertices (if no control point hit)
+                if (!hit && meshAvatar) {
+                    const gridX = Math.round((pos.x / editorCanvas.width) * (meshAvatar.verticesX - 1));
+                    const gridY = Math.round((pos.y / editorCanvas.height) * (meshAvatar.verticesY - 1));
+                    console.log('Grid check:', gridX, gridY);
+
+                    if (gridX >= 0 && gridX < meshAvatar.verticesX && gridY >= 0 && gridY < meshAvatar.verticesY) {
+                        const idx = gridY * meshAvatar.verticesX + gridX;
+                        console.log('Selected Vertex Index:', idx);
+                        selectedVertex = idx;
+                        selection = null;
+                        updateInspector(idx);
+                    } else {
+                        console.log('Grid out of bounds');
+                    }
+                } else if (!meshAvatar) {
+                    console.error('meshAvatar is null on mousedown');
+                } else if (hit) {
+                    document.getElementById('inspectorPanel').style.display = 'none';
+                }
+
+                drawEditor();
+            });
+
+            editorCanvas.addEventListener('mousemove', e => {
+                if (selection) {
+                    const pos = getMousePos(e);
+                    points[selection].x = Math.max(0, Math.min(1, pos.x / editorCanvas.width));
+                    points[selection].y = Math.max(0, Math.min(1, pos.y / editorCanvas.height));
+                    drawEditor();
+
+                    // Update Mesh Live
+                    if (meshAvatar) meshAvatar.updateRestPose(points);
+                    updateOutput();
+                }
+            });
+
+            window.addEventListener('mouseup', () => { selection = null; });
+
+            // Allow external access to redraw
+            window.drawEditor = drawEditor;
+        }
+
+        function updateInspector(vertexIndex) {
+            const panel = document.getElementById('inspectorPanel');
+            const vId = document.getElementById('inspectorVertexId');
+            const list = document.getElementById('inspectorBones');
+
+            panel.style.display = 'flex';
+            vId.innerText = vertexIndex;
+            list.innerHTML = '';
+
+            if (!meshAvatar || !meshAvatar.vertexWeights[vertexIndex]) return;
+
+            const weights = JSON.parse(JSON.stringify(meshAvatar.vertexWeights[vertexIndex])); // copy
+            // Ensure all bones are present for editing? Or only allow existing?
+            // Let's show all bones that have >0 weight, plus an "Add" dropdown?
+            // Simpler: Show all defined bones in MeshAvatar.
+
+            const allBones = meshAvatar.boneDef.map(b => b.name);
+            const weightMap = {};
+            weights.forEach(w => weightMap[w.name] = w.value);
+
+            allBones.forEach(bone => {
+                const val = weightMap[bone] || 0;
+                const row = document.createElement('div');
+                row.style.marginBottom = '5px';
+                row.style.display = 'flex';
+                row.style.alignItems = 'center';
+                row.innerHTML = `
+                    <span style="width:100px; font-size:12px; overflow:hidden;">${bone}</span>
+                    <input type="range" min="0" max="1" step="0.01" value="${val}" style="flex:1">
+                    <span style="width:40px; text-align:right; font-size:12px;">${val.toFixed(2)}</span>
+                `;
+
+                const inputs = row.querySelectorAll('input');
+                inputs[0].oninput = (e) => {
+                    const newVal = parseFloat(e.target.value);
+                    row.querySelector('span:last-child').innerText = newVal.toFixed(2);
+
+                    // Update Logic
+                    // We need to normalize? Or just set?
+                    // Let's set and normalize others... or just raw set for now?
+                    // Raw set + normalize on separate button is better UX, but auto-normalize is standard.
+                    // Auto-normalize:
+                    // scale others to (1 - newVal).
+
+                    // Simple approach: Set value, then normalize ALL to sum to 1.
+                    weightMap[bone] = newVal;
+
+                    // Reconstruct weights array
+                    const newWeights = allBones.map(b => ({ name: b, value: weightMap[b] || 0 }))
+                        .filter(w => w.value > 0);
+
+                    // Normalize
+                    const sum = newWeights.reduce((a, b) => a + b.value, 0);
+                    if (sum > 0) newWeights.forEach(w => w.value /= sum);
+
+                    meshAvatar.setVertexWeights(vertexIndex, newWeights);
+                    // Re-render editor in case we visualize weights
+                    window.drawEditor();
+                };
+
+                list.appendChild(row);
+            });
+        }
+
+        function drawEditor() {
+            if (!ctx) return;
+            ctx.clearRect(0, 0, editorCanvas.width, editorCanvas.height);
+
+            // Draw selected vertex (if any)
+            const panel = document.getElementById('inspectorPanel');
+            if (panel.style.display !== 'none' && meshAvatar) {
+                const vIdStr = document.getElementById('inspectorVertexId').innerText;
+                const idx = parseInt(vIdStr);
+                if (!isNaN(idx)) {
+                    const gx = idx % meshAvatar.verticesX;
+                    const gy = Math.floor(idx / meshAvatar.verticesX);
+                    const x = (gx / (meshAvatar.verticesX - 1)) * editorCanvas.width;
+                    const y = (gy / (meshAvatar.verticesY - 1)) * editorCanvas.height;
+
+                    ctx.fillStyle = 'cyan';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Draw skeleton lines
+            ctx.strokeStyle = '#ffff00';
             ctx.lineWidth = 2;
             const connections = [
-                ['left_eye', 'nose'], ['right_eye', 'nose'],
-                ['left_shoulder', 'right_shoulder'],
-                ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'],
-                ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'],
-                ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'],
-                ['left_hip', 'right_hip'],
-                ['left_hip', 'left_knee'], ['left_knee', 'left_ankle'],
-                ['right_hip', 'right_knee'], ['right_knee', 'right_ankle']
+                ['left_shoulder', 'right_shoulder'], ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'],
+                ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'], ['left_shoulder', 'left_hip'],
+                ['right_shoulder', 'right_hip'], ['left_hip', 'right_hip'], ['left_hip', 'left_knee'],
+                ['left_knee', 'left_ankle'], ['right_hip', 'right_knee'], ['right_knee', 'right_ankle'],
+                ['left_eye', 'nose'], ['right_eye', 'nose']
             ];
-
-            connections.forEach(([p1, p2]) => {
-                const a = points[p1];
-                const b = points[p2];
-                if (a && b) {
+            connections.forEach(([k1, k2]) => {
+                if (points[k1] && points[k2]) {
                     ctx.beginPath();
-                    ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
-                    ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
+                    ctx.moveTo(points[k1].x * editorCanvas.width, points[k1].y * editorCanvas.height);
+                    ctx.lineTo(points[k2].x * editorCanvas.width, points[k2].y * editorCanvas.height);
                     ctx.stroke();
                 }
             });
 
             // Draw points
+            const visBone = document.getElementById('weightVisBone').value;
+
             for (let key in points) {
+                // Control points
                 const p = points[key];
-                const x = p.x * canvas.width;
-                const y = p.y * canvas.height;
-
-                const isSelected = selection === key;
-                const isHover = hover === key;
-
+                const x = p.x * editorCanvas.width;
+                const y = p.y * editorCanvas.height;
+                ctx.fillStyle = '#ff0000';
                 ctx.beginPath();
-                ctx.arc(x, y, RADIUS, 0, Math.PI * 2);
-                ctx.fillStyle = isSelected ? '#00ff00' : (isHover ? 'cyan' : 'red');
+                ctx.arc(x, y, 5, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = 'black';
-                ctx.lineWidth = 1;
-                ctx.stroke();
+                ctx.fillStyle = '#fff';
+                ctx.fillText(key, x + 8, y);
+            }
 
-                // Text Label
-                ctx.fillStyle = 'white';
-                ctx.font = '12px sans-serif';
-                ctx.strokeStyle = 'black';
-                ctx.lineWidth = 2;
-                ctx.strokeText(key, x + 10, y + 4);
-                ctx.fillText(key, x + 10, y + 4);
+            // Draw Grid Points (Optional: only if Vis enabled?)
+            if (visBone && meshAvatar && meshAvatar.vertexWeights) {
+                for (let i = 0; i < meshAvatar.vertexWeights.length; i++) {
+                    const gx = i % meshAvatar.verticesX;
+                    const gy = Math.floor(i / meshAvatar.verticesX);
+                    const x = (gx / (meshAvatar.verticesX - 1)) * editorCanvas.width;
+                    const y = (gy / (meshAvatar.verticesY - 1)) * editorCanvas.height;
+
+                    const weights = meshAvatar.vertexWeights[i];
+                    const wParams = weights.find(w => w.name === visBone);
+                    const wVal = wParams ? wParams.value : 0;
+
+                    // Heatmap: Blue(0) -> Red(1)
+                    const r = Math.floor(wVal * 255);
+                    const b = Math.floor((1 - wVal) * 255);
+
+                    ctx.fillStyle = `rgb(${r}, 0, ${b})`;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
         }
 
-        // Interaction
-        function getMousePos(e) {
-            const rect = canvas.getBoundingClientRect();
-            // Scale based on CSS vs Canvas size if different, but here usually 1:1 or fitted
-            // Assuming simplified view
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
-            return {
-                x: (e.clientX - rect.left) * scaleX,
-                y: (e.clientY - rect.top) * scaleY
+
+        function updateOutput() {
+            const out = {
+                restPose: points,
+                customWeights: meshAvatar ? meshAvatar.customWeights : {}
             };
+            document.getElementById('output').value = JSON.stringify(out, null, 4);
         }
 
-        canvas.addEventListener('mousemove', (e) => {
-            const pos = getMousePos(e);
+        // --- Main Initialization ---
+        async function init() {
+            document.getElementById('status').innerText = 'Initializing...';
 
-            if (selection) {
-                // Dragging
-                const p = points[selection];
-                p.x = Math.max(0, Math.min(1, pos.x / canvas.width));
-                p.y = Math.max(0, Math.min(1, pos.y / canvas.height));
-                updateOutput();
-                draw();
+            // 1. Setup Editor Image
+            const img = new Image();
+            try {
+                await new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = reject;
+                    img.src = IMG_SRC;
+                });
+            } catch (e) {
+                console.error('Image load failed', e);
                 return;
             }
 
-            // Hit test for hover
-            let hit = null;
-            for (let key in points) {
-                const p = points[key];
-                const px = p.x * canvas.width;
-                const py = p.y * canvas.height;
-                const dist = Math.sqrt((pos.x - px) ** 2 + (pos.y - py) ** 2);
-                if (dist <= RADIUS + 2) {
-                    hit = key;
-                    break;
+            initEditor(img);
+
+            // 2. Setup PIXI Preview
+            try {
+                pixiApp = new PIXI.Application({
+                    width: 640, height: 480,
+                    backgroundColor: 0x333333,
+                    resizeTo: document.getElementById('previewContainer')
+                });
+                document.getElementById('previewContainer').appendChild(pixiApp.view);
+
+                initialTexture = PIXI.Texture.from(img);
+                meshAvatar = new MeshAvatar(initialTexture, points);
+                pixiApp.stage.addChild(meshAvatar.container);
+
+                // Populate Vis Dropdown
+                const sel = document.getElementById('weightVisBone');
+                meshAvatar.boneDef.forEach(b => {
+                    const opt = document.createElement('option');
+                    opt.value = b.name;
+                    opt.innerText = b.name;
+                    sel.appendChild(opt);
+                });
+
+            } catch (e) {
+                console.error('PIXI Init Failed', e);
+            }
+
+            // 3. Setup Video & Vision
+            try {
+                videoElement = document.getElementById('videoSource');
+                videoElement.play();
+
+                await tf.setBackend('webgl');
+                await tf.ready();
+                detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
+                    modelType: poseDetection.movenet.modelType.MULTIPOSE_LIGHTNING
+                });
+            } catch (e) {
+                console.error('Video/TFJS Init Failed', e);
+            }
+
+            document.getElementById('status').innerText = 'Ready. Points editable.';
+            updateOutput();
+
+            // 4. Loop
+            pixiApp.ticker.add(async () => {
+                if (!meshAvatar) return;
+                if (videoElement.readyState === 4 && detector && !detecting) {
+                    detecting = true;
+                    try {
+                        const poses = await detector.estimatePoses(videoElement, { flipHorizontal: false });
+                        let pose = poses[0];
+                        if (pose) {
+                            // Scale/Translate pose to match canvas?
+                            // The video is 1280x720 (probably). MeshAvatar expects raw coord input
+                            // but uses Logic to auto-scale based on torso length.
+                            // We need to just pass the raw pose.
+                            // *However*, video might need mirroring if we want it to feel like the game
+                            // The MeshAvatar logic expects USER (Mirrored) input usually?
+                            // "kp.left (screen left) < kp.right (screen right)" logic implies raw user input (mirrored).
+                            // The placeholder video is likely already mirrored or just a recording.
+
+                            // Let's just pass pose.
+                            // Mirroring to match game logic
+                            const videoWidth = videoElement.videoWidth;
+                            pose.keypoints.forEach(kp => {
+                                kp.x = videoWidth - kp.x;
+                            });
+
+                            meshAvatar.update(pose);
+
+                            // Center avatar in preview
+                            meshAvatar.container.position.set(
+                                pixiApp.screen.width / 2 - meshAvatar.smooth.root.x,
+                                pixiApp.screen.height / 2 - meshAvatar.smooth.root.y
+                            );
+                        }
+                    } catch (e) { console.error(e); }
+                    detecting = false;
                 }
-            }
-
-            if (hit !== hover) {
-                hover = hit;
-                draw();
-            }
-        });
-
-        canvas.addEventListener('mousedown', (e) => {
-            if (hover) {
-                selection = hover;
-                draw();
-            }
-        });
-
-        window.addEventListener('mouseup', () => {
-            if (selection) {
-                selection = null;
-                draw();
-            }
-        });
-
-        function updateOutput() {
-            output.value = JSON.stringify(points, null, 2);
+            });
         }
+
+        let detecting = false;
 
         function copyToClipboard() {
-            output.select();
+            document.getElementById('output').select();
             document.execCommand('copy');
-            alert("JSON copied to clipboard!");
+            alert('Copied to clipboard');
+        }
+        function importJSON() {
+            try {
+                const val = document.getElementById('output').value;
+                const data = JSON.parse(val);
+
+                if (data.restPose) {
+                    points = data.restPose;
+                    if (data.customWeights && meshAvatar) {
+                        meshAvatar.customWeights = data.customWeights;
+                        meshAvatar.updateRestPose(points);
+                    } else if (meshAvatar) {
+                        meshAvatar.updateRestPose(points);
+                    }
+                    drawEditor();
+                    alert('Imported Successfully');
+                } else {
+                    // Legacy support? or just assume points if not object with restPose
+                    if (data.nose) {
+                        points = data;
+                        if (meshAvatar) meshAvatar.updateRestPose(points);
+                        drawEditor();
+                        alert('Imported Legacy Points (No Weights)');
+                    } else {
+                        alert('Invalid JSON format');
+                    }
+                }
+            } catch (e) {
+                alert('Error parsing JSON: ' + e.message);
+            }
         }
 
+        function resetPoints() {
+            points = JSON.parse(JSON.stringify(defaultPoints));
+            if (meshAvatar) {
+                meshAvatar.customWeights = {};
+                meshAvatar.updateRestPose(points);
+            }
+            drawEditor();
+            updateOutput();
+        }
+
+        init();
     </script>
 </body>
 

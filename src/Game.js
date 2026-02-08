@@ -21,6 +21,7 @@ export class Game {
         this.lobby = null;
         this.uiContainer = null;
         this.countdownValue = 3;
+        this.showBackground = false;
     }
 
     async init() {
@@ -33,7 +34,7 @@ export class Game {
         try {
             this.sheet = await Assets.load('/character_sprites.json');
             this.meshTexture = await Assets.load('/unicorn_tpose.png');
-            // this.bgTexture = await Assets.load('/background.png'); 
+            this.bgTexture = await Assets.load('/background.png');
             // this.uiTexture = await Assets.load('/UI_elements.png'); 
         } catch (e) {
             console.error("Failed to load assets:", e);
@@ -42,6 +43,7 @@ export class Game {
         // Check for placeholder param
         const urlParams = new URLSearchParams(window.location.search);
         this.usePlaceholder = urlParams.get('placeholder') === 'true';
+        this.debugMode = urlParams.get('debug') === 'true';
         this.useMeshAvatar = true; // Enable by default for testing, or toggle via UI/URL
 
         // Create Vision
@@ -58,9 +60,11 @@ export class Game {
         // Lobby
         this.lobby = new Lobby(
             this.startCountdown.bind(this),
-            this.toggleVideoSource.bind(this)
+            this.toggleVideoSource.bind(this),
+            this.toggleBackground.bind(this)
         );
-        this.lobby.setToggleState(!this.usePlaceholder); // Set initial state text
+        this.lobby.setToggleState(!this.usePlaceholder); // Set initial source toggle state
+        this.lobby.setBackgroundState(this.showBackground); // Set initial background toggle state
         this.app.stage.addChild(this.lobby);
 
         // Start Loop
@@ -77,6 +81,18 @@ export class Game {
         // We don't need to load it as a texture here unless we want to manipulate it in Pixi.
         // If we did, we would use Texture.from(videoElement), not Assets.load().
         // For now, we leave it as is since the DOM element provides the background.
+
+        // Background Layer
+        this.backgroundContainer = new Container();
+        this.app.stage.addChild(this.backgroundContainer);
+
+        if (this.bgTexture) {
+            this.backgroundSprite = new Sprite(this.bgTexture);
+            this.backgroundSprite.width = 1280;
+            this.backgroundSprite.height = 720;
+            this.backgroundSprite.visible = this.showBackground;
+            this.backgroundContainer.addChild(this.backgroundSprite);
+        }
 
         this.avatarContainer = new Container();
         this.app.stage.addChild(this.avatarContainer);
@@ -171,6 +187,23 @@ export class Game {
         }
     }
 
+    toggleBackground() {
+        this.showBackground = !this.showBackground;
+        if (this.backgroundSprite) {
+            this.backgroundSprite.visible = this.showBackground;
+        }
+
+        // Also toggle the visibility of the camera video element in the DOM
+        const videoElement = document.getElementById('camera-video');
+        if (videoElement) {
+            videoElement.style.opacity = this.showBackground ? '0' : '1';
+        }
+
+        if (this.lobby) {
+            this.lobby.setBackgroundState(this.showBackground);
+        }
+    }
+
     endGame() {
         this.state = 'SUMMARY';
         this.centerText.visible = true;
@@ -233,7 +266,10 @@ export class Game {
                         this.avatars.set(id, avatar);
                     }
                 }
-                if (avatar) avatar.update(pose);
+                if (avatar) {
+                    if (avatar.debug) avatar.debug.visible = this.debugMode;
+                    avatar.update(pose);
+                }
             });
 
             for (const [id, avatar] of this.avatars) {
@@ -350,14 +386,16 @@ export class Game {
 
                 this.updateHUD();
 
-                // Debug Zones - Commented out
-                /*
-                let allZones = [];
-                for (const [id, avatar] of this.avatars) {
-                    allZones = allZones.concat(avatar.getCollisionZones());
+                // Debug Zones
+                if (this.debugMode) {
+                    let allZones = [];
+                    for (const [id, avatar] of this.avatars) {
+                        allZones = allZones.concat(avatar.getCollisionZones());
+                    }
+                    this.drawDebugZones(allZones);
+                } else if (this.debugGraphics) {
+                    this.debugGraphics.clear();
                 }
-                this.drawDebugZones(allZones);
-                */
             }
 
         } catch (e) {
