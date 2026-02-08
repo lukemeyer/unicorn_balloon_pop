@@ -9,9 +9,9 @@ export class MeshAvatar extends Container {
         this.texture = texture;
 
         // Grid resolution for the plane. Higher = smoother but more expensive.
-        // 20x20 gives us 400 vertices to manipulate.
-        this.verticesX = 20;
-        this.verticesY = 20;
+        // 40x40 gives us 1600 vertices for finer control.
+        this.verticesX = 40;
+        this.verticesY = 40;
 
         // Create the mesh
         this.mesh = new MeshPlane({
@@ -166,14 +166,42 @@ export class MeshAvatar extends Container {
                 const start = getPt(bone.start);
                 const end = getPt(bone.end);
                 const dist = distToSegment(p, start, end);
-                // Sharper falloff for bones
-                const w = 1 / (dist * dist * dist * dist + 0.000001);
-                weights.push({ name: bone.name, value: w, startOffset: { x: p.x - start.x, y: p.y - start.y } });
+
+                // Weighting Threshold: Ignore bones that are too far away
+                // This prevents the Arm from influencing the Head or vice-versa.
+                if (dist > 0.15) continue; // 15% of screen size max influence
+
+                // Sharper falloff for bones (Power 6 for very tight local influence)
+                const w = 1 / (dist * dist * dist * dist * dist * dist + 0.000001);
+                weights.push({ name: bone.name, value: w, startOffset: { x: p.x - start.x, y: p.y - start.y }, dist: dist });
             }
 
-            // Keep Top 2
-            weights.sort((a, b) => b.value - a.value);
-            weights.splice(2);
+            // Safety: If no bones within threshold, take the absolute closest one
+            if (weights.length === 0) {
+                let closest = null;
+                let minDist = Infinity;
+                for (const bone of this.boneDef) {
+                    const start = getPt(bone.start);
+                    const end = getPt(bone.end);
+                    const dist = distToSegment(p, start, end);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closest = bone;
+                    }
+                }
+                if (closest) {
+                    const start = getPt(closest.start);
+                    weights.push({
+                        name: closest.name,
+                        value: 1,
+                        startOffset: { x: p.x - start.x, y: p.y - start.y }
+                    });
+                }
+            } else {
+                // Optimization: Keep only Top 2 influences
+                weights.sort((a, b) => b.value - a.value);
+                weights.splice(2);
+            }
 
             let totalWeight = 0;
             for (const w of weights) totalWeight += w.value;
@@ -320,15 +348,42 @@ export class MeshAvatar extends Container {
         // Limbs Helper
         const updateLimb = (side, part, parentPart, angleName, userStart, userEnd) => {
             let target = this.restAngles[angleName];
-            if (userStart && userStart.score > 0.3 && userEnd && userEnd.score > 0.3) {
-                target = Utils.getAngle(userStart, userEnd);
+
+            // Valid Tracking of user parts
+            if (userStart && userStart.score > 0.4 && userEnd && userEnd.score > 0.4) {
+                const rawAngle = Utils.getAngle(userStart, userEnd);
+
+                // Outlier Rejection: Prevent sudden flips > 170 degrees (3.0 rads) if we have history
+                if (this.smooth.angles[angleName]) {
+                    let diff = rawAngle - this.smooth.angles[angleName];
+                    // Normalize -PI to PI
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+
+                    if (Math.abs(diff) < 3.0) { // Nearly PI is allowed, but full PI flip might be noise?
+                        target = rawAngle;
+                    } else {
+                        // Keep old target (don't update)
+                        target = this.smooth.angles[angleName];
+                    }
+                } else {
+                    target = rawAngle;
+                }
+            } else {
+                // Return to Rest Angle if tracking lost? Or Hold Last?
+                // Hold Last avoids T-Pose snapping
+                if (this.smooth.angles[angleName]) target = this.smooth.angles[angleName];
             }
-            // Smooth
-            // Handle angle wrap? atan2 returns -PI to PI.
-            // If jumping from PI to -PI, lerp fails.
-            // For simple avatar, staying within range is usually fine unless doing backflips.
+
+            // Smooth using Shortest Path Lerp
             if (!this.smooth.angles[angleName]) this.smooth.angles[angleName] = target;
-            this.smooth.angles[angleName] = Utils.lerp(this.smooth.angles[angleName], target, alpha);
+
+            let current = this.smooth.angles[angleName];
+            let diff = target - current;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+
+            this.smooth.angles[angleName] = current + diff * alpha;
 
             targetPoints[part] = project(targetPoints[parentPart], this.smooth.angles[angleName], angleName.includes('upper') ? (angleName.includes('Arm') ? 'upperArm' : 'upperLeg') : (angleName.includes('Arm') ? 'lowerArm' : 'lowerLeg'));
         };
