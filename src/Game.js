@@ -21,7 +21,9 @@ export class Game {
         this.lobby = null;
         this.uiContainer = null;
         this.countdownValue = 3;
-        this.showBackground = false;
+        this.showBackground = true; // Default: Show Background
+        this.debugMode = false; // Default: Hide Debug Visuals
+        this.usePlaceholder = false; // Default: Use Camera Feed
     }
 
     async init() {
@@ -41,10 +43,14 @@ export class Game {
             console.error("Failed to load assets:", e);
         }
 
-        // Check for placeholder param
+        // Check for placeholder param (override default if present)
         const urlParams = new URLSearchParams(window.location.search);
-        this.usePlaceholder = urlParams.get('placeholder') === 'true';
-        this.debugMode = urlParams.get('debug') === 'true';
+        if (urlParams.has('placeholder')) {
+            this.usePlaceholder = urlParams.get('placeholder') === 'true';
+        }
+        if (urlParams.has('debug')) {
+            this.debugMode = urlParams.get('debug') === 'true';
+        }
         this.useMeshAvatar = true; // Enable by default for testing, or toggle via UI/URL
 
         // Create Vision
@@ -58,14 +64,15 @@ export class Game {
         // Setup Scene
         await this.setupScene();
 
-        // Lobby
         this.lobby = new Lobby(
             this.startCountdown.bind(this),
             this.toggleVideoSource.bind(this),
-            this.toggleBackground.bind(this)
+            this.toggleBackground.bind(this),
+            this.toggleDebug.bind(this)
         );
         this.lobby.setToggleState(!this.usePlaceholder); // Set initial source toggle state
         this.lobby.setBackgroundState(this.showBackground); // Set initial background toggle state
+        this.lobby.setDebugState(this.debugMode); // Set initial debug toggle state
         this.app.stage.addChild(this.lobby);
 
         // Start Loop
@@ -110,33 +117,93 @@ export class Game {
         this.uiContainer = new Container();
         this.app.stage.addChild(this.uiContainer);
 
-        // HUD Text
-        const hudStyle = new TextStyle({
-            fontFamily: 'Arial',
-            fontSize: 36,
+        this.createHUD();
+        this.updateHUD();
+    }
+
+    createHUD() {
+        // Style shared by HUD elements
+        const hudTextStyle = new TextStyle({
+            fontFamily: 'Arial', // Could use a custom font if available
+            fontSize: 28,
             fill: '#ffffff',
-            stroke: { color: '#000000', width: 4 },
+            fontWeight: 'bold',
+            stroke: { color: '#4a1850', width: 4 }, // Dark purple stroke
             dropShadow: true,
             dropShadowColor: '#000000',
-            dropShadowDistance: 2,
+            dropShadowBlur: 2,
+            dropShadowAngle: Math.PI / 4,
+            dropShadowDistance: 3,
         });
 
-        this.scoreText = new Text({ text: '', style: hudStyle });
-        this.scoreText.position.set(20, 20);
-        this.uiContainer.addChild(this.scoreText);
+        // 1. Exit Button (Top-Left)
+        this.exitButton = new Container();
+        this.exitButton.interactive = true;
+        this.exitButton.cursor = 'pointer';
+        this.exitButton.position.set(20, 20); // Top-left margin
+        this.uiContainer.addChild(this.exitButton);
 
-        this.timerText = new Text({ text: '', style: hudStyle });
-        this.timerText.anchor.set(1, 0);
-        this.timerText.position.set(window.innerWidth - 20, 20); // Dynamic width
-        this.uiContainer.addChild(this.timerText);
+        const exitBg = new Graphics();
+        exitBg.roundRect(0, 0, 100, 50, 15);
+        exitBg.fill(0xff0055); // Red-Pink
+        exitBg.stroke({ width: 3, color: 0xffffff });
+        this.exitButton.addChild(exitBg);
 
-        // Center Message (Countdown / Game Over)
-        this.centerText = new Text({ text: '', style: { ...hudStyle, fontSize: 80 } });
+        const exitText = new Text({ text: 'EXIT', style: { ...hudTextStyle, fontSize: 20 } });
+        exitText.anchor.set(0.5);
+        exitText.position.set(50, 25);
+        this.exitButton.addChild(exitText);
+
+        this.exitButton.on('pointerdown', () => this.resetToLobby());
+        this.exitButton.on('pointerover', () => { exitBg.tint = 0xdddddd; }); // Hover effect
+        this.exitButton.on('pointerout', () => { exitBg.tint = 0xffffff; });
+
+        // 2. Timer (Top-Center)
+        this.timerContainer = new Container();
+        this.timerContainer.position.set(window.innerWidth / 2, 45);
+        this.uiContainer.addChild(this.timerContainer);
+
+        const timerBg = new Graphics();
+        timerBg.roundRect(-80, -25, 160, 50, 25);
+        timerBg.fill({ color: 0x4a1850, alpha: 0.8 }); // Dark Purple, see-through
+        timerBg.stroke({ width: 3, color: 0xffd700 }); // Gold border
+        this.timerContainer.addChild(timerBg);
+
+        this.timerText = new Text({ text: '60', style: { ...hudTextStyle, fontSize: 36, fill: '#ffd700' } });
+        this.timerText.anchor.set(0.5);
+        this.timerContainer.addChild(this.timerText);
+
+        // 3. Score (Top-Right)
+        this.scoreContainer = new Container();
+        this.scoreContainer.position.set(window.innerWidth - 20, 20);
+        this.uiContainer.addChild(this.scoreContainer);
+
+        // Score needs to grow, so maybe right-aligned text without fixed bg?
+        // Or a panel that aligns right.
+        this.scoreText = new Text({ text: 'Score: 0', style: hudTextStyle });
+        this.scoreText.anchor.set(1, 0); // Top-Right anchor
+        this.scoreContainer.addChild(this.scoreText);
+
+        // Optional: Balloon count below score
+        this.balloonCountText = new Text({ text: 'Balloons: 0', style: { ...hudTextStyle, fontSize: 20 } });
+        this.balloonCountText.anchor.set(1, 0);
+        this.balloonCountText.position.set(0, 40);
+        this.scoreContainer.addChild(this.balloonCountText);
+
+        // Center Message (Countdown / Game Over) - Keep existing logic but style match
+        this.centerText = new Text({ text: '', style: { ...hudTextStyle, fontSize: 80, fill: '#ff0088', stroke: { color: '#ffffff', width: 8 } } });
         this.centerText.anchor.set(0.5);
-        this.centerText.position.set(window.innerWidth / 2, window.innerHeight / 2); // Dynamic center
+        this.centerText.position.set(window.innerWidth / 2, window.innerHeight / 2);
         this.uiContainer.addChild(this.centerText);
 
-        this.updateHUD();
+        // Initial Visibility
+        this.toggleHUD(false);
+    }
+
+    toggleHUD(visible) {
+        this.exitButton.visible = visible;
+        this.timerContainer.visible = visible;
+        this.scoreContainer.visible = visible;
     }
 
     startCountdown() {
@@ -168,6 +235,7 @@ export class Game {
         this.centerText.visible = false;
         this.score = 0;
         this.timeLeft = 60;
+        this.toggleHUD(true);
 
         // Reset balloons
         this.balloons.forEach(b => {
@@ -211,6 +279,13 @@ export class Game {
         }
     }
 
+    toggleDebug() {
+        this.debugMode = !this.debugMode;
+        if (this.lobby) {
+            this.lobby.setDebugState(this.debugMode);
+        }
+    }
+
     endGame() {
         this.state = 'SUMMARY';
         this.centerText.visible = true;
@@ -240,13 +315,21 @@ export class Game {
 
     updateHUD() {
         if (this.state === 'PLAYING') {
-            this.scoreText.text = `Score: ${this.score}\nBalloons: ${this.balloons.length}`;
-            this.timerText.text = `Time: ${Math.ceil(this.timeLeft)}`;
-            this.scoreText.visible = true;
-            this.timerText.visible = true;
+            this.scoreText.text = `Score: ${this.score}`;
+            if (this.balloonCountText) this.balloonCountText.text = `Balloons: ${this.balloons.length}`;
+
+            this.timerText.text = Math.ceil(this.timeLeft).toString();
+
+            // Pulse timer if low
+            if (this.timeLeft <= 10) {
+                this.timerText.style.fill = '#ff0000';
+            } else {
+                this.timerText.style.fill = '#ffd700';
+            }
+
+            this.toggleHUD(true);
         } else {
-            this.scoreText.visible = false;
-            this.timerText.visible = false; // Hide HUD in lobby/summary?
+            this.toggleHUD(false);
         }
     }
 
