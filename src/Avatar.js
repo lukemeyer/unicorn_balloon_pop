@@ -6,6 +6,7 @@ export class Avatar extends Container {
         super();
         this.textures = textures;
         this.parts = {};
+        this.currentBaseScale = 1.0;
         this.buildBody();
     }
 
@@ -60,11 +61,17 @@ export class Avatar extends Container {
         pose.keypoints.forEach(k => kp[k.name] = k);
 
         // Core reference scale (Eye Distance)
-        let baseScale = 1.0;
+        let targetBaseScale = this.currentBaseScale;
         if (kp.left_eye && kp.right_eye && kp.left_eye.score > 0.4 && kp.right_eye.score > 0.4) {
             const eyeDist = Utils.getDistance(kp.left_eye, kp.right_eye);
-            baseScale = eyeDist / 100; // Large for costume
+            targetBaseScale = eyeDist / 100; // Large for costume
         }
+
+        // Smooth scale change to prevent flashing
+        // Clamp to avoid extreme outliers
+        targetBaseScale = Math.max(0.4, Math.min(targetBaseScale, 4.0));
+        this.currentBaseScale = Utils.lerp(this.currentBaseScale, targetBaseScale, 0.2);
+        const baseScale = this.currentBaseScale;
 
         // Update Head & Horn
         if (kp.nose && kp.left_eye && kp.right_eye) {
@@ -140,12 +147,13 @@ export class Avatar extends Container {
 
         // Scale to fit spine length
         const spineLen = Utils.getDistance(shoulderMid, hipMid);
-        // If anchor is top, and we want it to go down to hips...
-        // The texture height * 0.9 (since anchor is 0.1) should covered spineLen?
-        // Let's just scale Y to spineLen * 1.5 to hang below hips (tunic style)
         const baseHeight = 478;
-        const scaleY = (spineLen / baseHeight) * 1.5;
+
+        // Use uniform scale based on baseScale, but allow it to stretch slightly if needed?
+        // Actually, request was to NOT stretch. So we use uniform scale.
+        // We'll base it on baseScale (eyes) but could also consider spineLen.
         const scaleX = scale * 1.8;
+        const scaleY = scaleX; // Force proportional
 
         torso.scale.set(scaleX, scaleY);
 
@@ -171,15 +179,17 @@ export class Avatar extends Container {
             const angle = Utils.getAngle(jointA, jointB) - Math.PI / 2;
             sprite.rotation = angle;
 
-            // Scale
+            // Uniform scale based on joint distance
             const dist = Utils.getDistance(jointA, jointB);
             const texHeight = sprite.texture.frame.height;
 
-            // Adjust overlap
+            // Use Y scale (length) to determine uniform scale
             const overlapFactor = 1.3;
-            const scaleY = (dist / texHeight) * overlapFactor;
+            const targetScale = (dist / texHeight) * overlapFactor;
 
-            sprite.scale.set(widthScale, scaleY);
+            // Still allow widthScale (from eyes) to influence it? 
+            // Better to keep it proportional to the length detected.
+            sprite.scale.set(targetScale);
         } else {
             sprite.visible = false;
         }
