@@ -215,12 +215,57 @@ export class MeshAvatar extends Container {
         }
     }
 
+    transformPose(pose) {
+        // Source Dimensions (Camera)
+        const srcW = 1280;
+        const srcH = 720;
+
+        // Target Dimensions (Screen)
+        const screenW = window.innerWidth;
+        const screenH = window.innerHeight;
+
+        // Logic: 
+        // Map Camera Vertical (0 to 1) -> Screen Vertical (0.4 to 1.0)
+        // This makes the player 60% of the screen height, grounded at the bottom.
+        const scaleY = 0.6;
+        const offsetY = 0.4 * screenH; // Start at 40% down
+
+        // Maintain Aspect Ratio for Width
+        // Camera Aspect = 16:9 approx
+        // We want the visual width to match the visual height scale
+        // screenH * 0.6 is the "active height" in pixels. 
+        // activeWidth should be activeHeight * (srcW / srcH)
+        const activeHeight = screenH * scaleY;
+        const activeWidth = activeHeight * (srcW / srcH);
+
+        // Center Horizontally
+        const startX = (screenW - activeWidth) / 2;
+
+        const newKeypoints = pose.keypoints.map(k => {
+            // Normalize Camera Space (0-1)
+            const nx = k.x / srcW;
+            const ny = k.y / srcH;
+
+            // Map to Screen Space
+            return {
+                ...k,
+                x: startX + nx * activeWidth,
+                y: offsetY + ny * activeHeight
+            };
+        });
+
+        return { ...pose, keypoints: newKeypoints };
+    }
+
     update(pose) {
         if (!pose || !pose.keypoints) return;
 
+        // Transform Pose to Screen Space (60% scale, Bottom-Center)
+        const transformedPose = this.transformPose(pose);
+
         const kp = {};
-        pose.keypoints.forEach(k => kp[k.name] = k);
-        this.lastPose = pose;
+        transformedPose.keypoints.forEach(k => kp[k.name] = k);
+        this.lastPose = transformedPose; // Store transformed pose for collisions
 
         // Valid Pose Check
         if (!kp.left_shoulder || !kp.right_shoulder || !kp.left_hip || !kp.right_hip) return;
@@ -244,7 +289,8 @@ export class MeshAvatar extends Container {
         const targetScale = userTorsoLen / this.restLengths.torso;
 
         // Smoothing Factor (0.0 - 1.0). Lower = Smoother/Slower.
-        const alpha = 0.2;
+        // Increased for responsiveness
+        const alpha = 0.6;
 
         // 2. Smooth Scale & Root
         this.smooth.scale = Utils.lerp(this.smooth.scale, targetScale, alpha);
@@ -570,23 +616,49 @@ export class MeshAvatar extends Container {
         const kp = {};
         this.lastPose.keypoints.forEach(k => kp[k.name] = k);
 
+        // Use current visual scale for collision sizing
+        const scale = this.smooth ? this.smooth.scale : 1.0;
+
         // Horn (Approximate above nose)
         if (kp.nose && kp.left_eye && kp.right_eye) {
             // Un-rotated offset? Or just use nose position which is robust
-            zones.push({ x: kp.nose.x, y: kp.nose.y - 50, radius: 40 });
+            // Adjusted higher for better gameplay feel
+            // NEW LOGIC: Project along the neck vector (Shoulder Mid -> Nose)
+            // This prevents "drift" when tilting head sideways.
+            let angle = -Math.PI / 2; // Default up
+
+            if (kp.left_shoulder && kp.right_shoulder) {
+                const sMidX = (kp.left_shoulder.x + kp.right_shoulder.x) / 2;
+                const sMidY = (kp.left_shoulder.y + kp.right_shoulder.y) / 2;
+                const rawAngle = Math.atan2(kp.nose.y - sMidY, kp.nose.x - sMidX);
+
+                // Blend 50% with vertical (-PI/2) for stability
+                // Shortest path interpolation
+                let diff = rawAngle - angle;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+
+                angle += diff * 0.5;
+            }
+
+            const dist = 500 * scale; // Distance from nose to horn tip
+            const tipX = kp.nose.x + Math.cos(angle) * dist;
+            const tipY = kp.nose.y + Math.sin(angle) * dist;
+
+            zones.push({ x: tipX, y: tipY, radius: 90 * scale });
         }
 
         // Hands
         ['left_wrist', 'right_wrist'].forEach(name => {
             if (kp[name] && kp[name].score > 0.3) {
-                zones.push({ x: kp[name].x, y: kp[name].y, radius: 35 });
+                zones.push({ x: kp[name].x, y: kp[name].y, radius: 35 * scale });
             }
         });
 
         // Feet?
         ['left_ankle', 'right_ankle'].forEach(name => {
             if (kp[name] && kp[name].score > 0.3) {
-                zones.push({ x: kp[name].x, y: kp[name].y, radius: 35 });
+                zones.push({ x: kp[name].x, y: kp[name].y, radius: 35 * scale });
             }
         });
 

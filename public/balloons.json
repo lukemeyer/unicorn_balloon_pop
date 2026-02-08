@@ -1,0 +1,133 @@
+{
+    "meta": {
+        "image": "balloons.png",
+        "format": "RGBA8888",
+        "size": {
+            "w": 1408,
+            "h": 768
+        },
+        "scale": 1
+    },
+    "frames": {
+        "balloon_1": {
+            "frame": {
+                "x": 206,
+                "y": 35,
+                "w": 144,
+                "h": 268
+            },
+            "rotated": false,
+            "trimmed": true,
+            "spriteSourceSize": {
+                "x": 0,
+                "y": 0,
+                "w": 144,
+                "h": 268
+            },
+            "sourceSize": {
+                "w": 144,
+                "h": 268
+            },
+            "anchor": {
+                "x": 0.5,
+                "y": 0.2
+            }
+        },
+        "balloon_2": {
+            "frame": {
+                "x": 372,
+                "y": 34,
+                "w": 133,
+                "h": 250
+            },
+            "rotated": false,
+            "trimmed": true,
+            "spriteSourceSize": {
+                "x": 0,
+                "y": 0,
+                "w": 133,
+                "h": 250
+            },
+            "sourceSize": {
+                "w": 133,
+                "h": 250
+            },
+            "anchor": {
+                "x": 0.5,
+                "y": 0.3
+            }
+        },
+        "balloon_3": {
+            "frame": {
+                "x": 1233,
+                "y": 558,
+                "w": 128,
+                "h": 174
+            },
+            "rotated": false,
+            "trimmed": true,
+            "spriteSourceSize": {
+                "x": 0,
+                "y": 0,
+                "w": 128,
+                "h": 174
+            },
+            "sourceSize": {
+                "w": 128,
+                "h": 174
+            },
+            "anchor": {
+                "x": 0.5,
+                "y": 0.4
+            }
+        },
+        "balloon_4": {
+            "frame": {
+                "x": 1103,
+                "y": 34,
+                "w": 127,
+                "h": 265
+            },
+            "rotated": false,
+            "trimmed": true,
+            "spriteSourceSize": {
+                "x": 0,
+                "y": 0,
+                "w": 127,
+                "h": 265
+            },
+            "sourceSize": {
+                "w": 127,
+                "h": 265
+            },
+            "anchor": {
+                "x": 0.5,
+                "y": 0.2
+            }
+        },
+        "balloon_5": {
+            "frame": {
+                "x": 965,
+                "y": 34,
+                "w": 121,
+                "h": 284
+            },
+            "rotated": false,
+            "trimmed": true,
+            "spriteSourceSize": {
+                "x": 0,
+                "y": 0,
+                "w": 121,
+                "h": 284
+            },
+            "sourceSize": {
+                "w": 121,
+                "h": 284
+            },
+            "anchor": {
+                "x": 0.5,
+                "y": 0.2
+            }
+        }
+    }
+}

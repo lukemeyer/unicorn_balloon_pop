@@ -27,7 +27,7 @@ export class Game {
     async init() {
         // Initialize PIXI
         this.app = new Application();
-        await this.app.init({ width: 1280, height: 720, backgroundAlpha: 0 }); // Transparent for AR overlay
+        await this.app.init({ resizeTo: window, backgroundAlpha: 0 }); // Transparent for AR overlay
         document.getElementById('app').appendChild(this.app.canvas);
 
         // Load Assets
@@ -35,6 +35,7 @@ export class Game {
             this.sheet = await Assets.load('/character_sprites.json');
             this.meshTexture = await Assets.load('/unicorn_tpose.png');
             this.bgTexture = await Assets.load('/background.png');
+            this.balloonSheet = await Assets.load('/balloons.json');
             // this.uiTexture = await Assets.load('/UI_elements.png'); 
         } catch (e) {
             console.error("Failed to load assets:", e);
@@ -88,8 +89,14 @@ export class Game {
 
         if (this.bgTexture) {
             this.backgroundSprite = new Sprite(this.bgTexture);
-            this.backgroundSprite.width = 1280;
-            this.backgroundSprite.height = 720;
+            // Scale to cover
+            const scaleX = window.innerWidth / this.bgTexture.width;
+            const scaleY = window.innerHeight / this.bgTexture.height;
+            const scale = Math.max(scaleX, scaleY);
+            this.backgroundSprite.scale.set(scale);
+            this.backgroundSprite.anchor.set(0.5);
+            this.backgroundSprite.position.set(window.innerWidth / 2, window.innerHeight / 2);
+
             this.backgroundSprite.visible = this.showBackground;
             this.backgroundContainer.addChild(this.backgroundSprite);
         }
@@ -120,13 +127,13 @@ export class Game {
 
         this.timerText = new Text({ text: '', style: hudStyle });
         this.timerText.anchor.set(1, 0);
-        this.timerText.position.set(1260, 20);
+        this.timerText.position.set(window.innerWidth - 20, 20); // Dynamic width
         this.uiContainer.addChild(this.timerText);
 
         // Center Message (Countdown / Game Over)
         this.centerText = new Text({ text: '', style: { ...hudStyle, fontSize: 80 } });
         this.centerText.anchor.set(0.5);
-        this.centerText.position.set(640, 360);
+        this.centerText.position.set(window.innerWidth / 2, window.innerHeight / 2); // Dynamic center
         this.uiContainer.addChild(this.centerText);
 
         this.updateHUD();
@@ -342,7 +349,29 @@ export class Game {
 
                 // Balloons
                 if (Math.random() < 0.02) {
-                    const b = new Balloon(Math.random() * 1280, -50);
+                    // Calculate Active Play Area Width (Same logic as Avatar scaling)
+                    const srcW = 1280;
+                    const srcH = 720;
+                    const screenH = window.innerHeight;
+                    const screenW = window.innerWidth;
+
+                    const scaleY = 0.6;
+                    const activeHeight = screenH * scaleY;
+                    const activeWidth = activeHeight * (srcW / srcH);
+                    const startX = (screenW - activeWidth) / 2;
+
+                    // Spawn within active width, with some padding
+                    const spawnX = startX + Math.random() * activeWidth;
+
+                    // Pick random balloon frame
+                    let texture = null;
+                    if (this.balloonSheet && this.balloonSheet.textures) {
+                        const frames = Object.keys(this.balloonSheet.textures);
+                        const frameName = frames[Math.floor(Math.random() * frames.length)];
+                        texture = this.balloonSheet.textures[frameName];
+                    }
+
+                    const b = new Balloon(spawnX, -50, 0xFF0000, texture);
                     this.balloons.push(b);
                     this.balloonContainer.addChild(b);
                 }
@@ -377,7 +406,7 @@ export class Game {
                         continue; // Next balloon
                     }
 
-                    if (b.y > 720) {
+                    if (b.y > window.innerHeight) { // Dynamic fallback
                         this.balloonContainer.removeChild(b);
                         this.balloons.splice(i, 1);
                         b.destroy();

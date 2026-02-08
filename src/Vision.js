@@ -230,7 +230,7 @@ class Tracker {
 class Smoother {
     constructor() {
         this.history = new Map(); // id -> { keypoints }
-        this.alpha = 0.4; // New value weight (0.4 means 40% new, 60% old)
+        this.alpha = 0.7; // Faster response (was 0.4)
     }
 
     smooth(poses) {

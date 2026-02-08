@@ -57,8 +57,11 @@ export class Avatar extends Container {
     update(pose) {
         if (!pose || !pose.keypoints) return;
 
+        // Transform Pose to Screen Space (60% scale, Bottom-Center)
+        const transformedPose = this.transformPose(pose);
+
         const kp = {};
-        pose.keypoints.forEach(k => kp[k.name] = k);
+        transformedPose.keypoints.forEach(k => kp[k.name] = k);
 
         // Core reference scale (Eye Distance)
         let targetBaseScale = this.currentBaseScale;
@@ -94,6 +97,44 @@ export class Avatar extends Container {
         this.updateLimbSegment('leg_left_lower', kp.left_knee, kp.left_ankle, limbWidthScale);
         this.updateLimbSegment('leg_right_upper', kp.right_hip, kp.right_knee, limbWidthScale);
         this.updateLimbSegment('leg_right_lower', kp.right_knee, kp.right_ankle, limbWidthScale);
+    }
+
+    transformPose(pose) {
+        // Source Dimensions (Camera)
+        const srcW = 1280;
+        const srcH = 720;
+
+        // Target Dimensions (Screen)
+        const screenW = window.innerWidth;
+        const screenH = window.innerHeight;
+
+        // Logic: 
+        // Map Camera Vertical (0 to 1) -> Screen Vertical (0.4 to 1.0)
+        // This makes the player 60% of the screen height, grounded at the bottom.
+        const scaleY = 0.6;
+        const offsetY = 0.4 * screenH; // Start at 40% down
+
+        // Maintain Aspect Ratio for Width
+        const activeHeight = screenH * scaleY;
+        const activeWidth = activeHeight * (srcW / srcH);
+
+        // Center Horizontally
+        const startX = (screenW - activeWidth) / 2;
+
+        const newKeypoints = pose.keypoints.map(k => {
+            // Normalize Camera Space (0-1)
+            const nx = k.x / srcW;
+            const ny = k.y / srcH;
+
+            // Map to Screen Space
+            return {
+                ...k,
+                x: startX + nx * activeWidth,
+                y: offsetY + ny * activeHeight
+            };
+        });
+
+        return { ...pose, keypoints: newKeypoints };
     }
 
     updateHead(kp, scale) {

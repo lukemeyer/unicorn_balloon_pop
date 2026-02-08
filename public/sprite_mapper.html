@@ -119,8 +119,10 @@
 
 <body>
     <div id="controls">
-        <button onclick="loadDefaultJSON()" class="primary">Load JSON</button>
+        <button onclick="loadJSON(document.getElementById('imgSourceSelector').value.replace('.png', '.json'))"
+            class="primary">Reload JSON</button>
         <button onclick="copyToClipboard()">Copy JSON</button>
+        <button onclick="addBox()">Add Box</button>
 
         <div>
             <label>Image:</label>
@@ -128,6 +130,7 @@
                 <option value="/character_sprites.png">character_sprites.png</option>
                 <option value="/character_spritesv2.png">character_spritesv2.png</option>
                 <option value="/unicorn_sprites.png">unicorn_sprites.png</option>
+                <option value="/balloons.png">balloons.png</option>
             </select>
         </div>
     </div>
@@ -143,6 +146,8 @@
             <div class="row">
                 <button onclick="resetPosition()">Reset Pos to 0,0</button>
             </div>
+
+
 
             <div class="row">
                 <label>Anchor X:</label>
@@ -183,24 +188,16 @@
         let initialRect = null;
         const HANDLE_SIZE = 8;
 
-        function loadImage(src) {
-            img = new Image();
-            img.onload = () => {
-                canvas.width = img.width;
-                canvas.height = img.height;
-                meta.size = { w: img.width, h: img.height };
-                meta.image = src.split('/').pop();
-                draw();
-            };
-            img.src = src;
-        }
-
-        // Initialize
-        loadImage('/character_sprites.png');
-
-        async function loadDefaultJSON() {
+        async function loadJSON(url) {
             try {
-                const res = await fetch('/character_sprites.json');
+                const res = await fetch(url);
+                if (!res.ok) {
+                    // No JSON found, reset frames
+                    frames = {};
+                    updateOutput();
+                    draw();
+                    return;
+                }
                 const data = await res.json();
 
                 // Load Frames
@@ -219,9 +216,31 @@
                 updateOutput();
                 draw();
             } catch (e) {
-                alert("Failed to load JSON: " + e);
+                console.error("Failed to load JSON:", e);
+                frames = {};
+                updateOutput();
+                draw();
             }
         }
+
+        function loadImage(src) {
+            img = new Image();
+            img.onload = () => {
+                canvas.width = img.width;
+                canvas.height = img.height;
+                meta.size = { w: img.width, h: img.height };
+                meta.image = src.split('/').pop();
+                draw();
+            };
+            img.src = src;
+
+            // Auto Load JSON
+            const jsonPath = src.replace('.png', '.json');
+            loadJSON(jsonPath);
+        }
+
+        // Initialize
+        loadImage('/character_sprites.png');
 
         function draw() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -451,6 +470,24 @@
             alert("JSON copied to clipboard!");
         }
 
+        function addBox() {
+            const id = prompt("Enter ID for new box:", "new_box");
+            if (id && !frames[id]) {
+                frames[id] = {
+                    x: 10,
+                    y: 10,
+                    w: 50,
+                    h: 50,
+                    anchor: { x: 0.5, y: 0.5 }
+                };
+                selection = { key: id };
+                updateSelectionUI();
+                draw();
+                updateOutput();
+            } else if (frames[id]) {
+                alert("ID already exists!");
+            }
+        }
     </script>
 </body>
 

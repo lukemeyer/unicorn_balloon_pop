@@ -26,8 +26,8 @@ export class Lobby extends Container {
 
         const title = new Text({ text: 'Unicorn Balloon Pop', style });
         title.anchor.set(0.5);
-        title.x = 640;
-        title.y = 200;
+        title.x = window.innerWidth / 2;
+        title.y = window.innerHeight * 0.3; // 30% down
         this.addChild(title);
 
         const instructionsStyle = new TextStyle({
@@ -45,16 +45,16 @@ export class Lobby extends Container {
             style: instructionsStyle
         });
         instructions.anchor.set(0.5);
-        instructions.x = 640;
-        instructions.y = 300;
+        instructions.x = window.innerWidth / 2;
+        instructions.y = window.innerHeight * 0.45;
         this.addChild(instructions);
 
         // Start Button
         this.startButton = new Container();
         this.startButton.interactive = true;
         this.startButton.cursor = 'pointer';
-        this.startButton.x = 640;
-        this.startButton.y = 450;
+        this.startButton.x = window.innerWidth / 2;
+        this.startButton.y = window.innerHeight * 0.65;
 
         const btnBg = new Graphics();
         this.drawButton(btnBg, 0xff0088);
@@ -84,7 +84,7 @@ export class Lobby extends Container {
         this.toggleButton = new Container();
         this.toggleButton.interactive = true;
         this.toggleButton.cursor = 'pointer';
-        this.toggleButton.x = 1100;
+        this.toggleButton.x = window.innerWidth - 150;
         this.toggleButton.y = 50;
 
         const toggleBg = new Graphics();
@@ -105,7 +105,7 @@ export class Lobby extends Container {
         this.bgButton = new Container();
         this.bgButton.interactive = true;
         this.bgButton.cursor = 'pointer';
-        this.bgButton.x = 1100;
+        this.bgButton.x = window.innerWidth - 150;
         this.bgButton.y = 110; // Below the first toggle
 
         const bgBtnGraphics = new Graphics();
