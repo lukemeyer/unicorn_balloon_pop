@@ -15,7 +15,7 @@ export class Vision {
         this.smoother = new Smoother();
     }
 
-    async init() {
+    async init(sourceType = 'camera') {
         try {
             await tf.setBackend('webgl');
             await tf.ready();
@@ -38,28 +38,47 @@ export class Vision {
             throw new Error(`Video element with id ${this.videoElementId} not found`);
         }
 
-        // Setup Video (Webcam)
+        await this.setSource(sourceType);
+    }
+
+    async setSource(type) {
+        this.isVideoReady = false;
+
+        // Stop existing stream if any
+        if (this.video.srcObject) {
+            const tracks = this.video.srcObject.getTracks();
+            tracks.forEach(track => track.stop());
+            this.video.srcObject = null;
+        }
+        this.video.src = "";
+
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: {
-                    width: 1280,
-                    height: 720
-                },
-                audio: false
-            });
-            this.video.srcObject = stream;
+            if (type === 'camera') {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: 1280,
+                        height: 720
+                    },
+                    audio: false
+                });
+                this.video.srcObject = stream;
+            } else {
+                // Placeholder Video
+                this.video.src = "/camera_placeholder_one.mp4";
+                this.video.loop = true;
+            }
 
             // Wait for video to be ready
             await new Promise((resolve) => {
-                this.video.onloadedmetadata = () => {
+                this.video.onloadeddata = () => {
                     resolve(this.video.play());
                 };
             });
             this.isVideoReady = true;
-            console.log('Webcam initialized');
+            console.log(`Source initialized: ${type}`);
 
         } catch (e) {
-            console.error("Failed to load webcam:", e);
+            console.error(`Failed to load source ${type}:`, e);
             throw e;
         }
     }

@@ -180,9 +180,55 @@ export class Avatar extends Container {
             const scaleY = (dist / texHeight) * overlapFactor;
 
             sprite.scale.set(widthScale, scaleY);
-
         } else {
             sprite.visible = false;
         }
+    }
+
+    getCollisionZones() {
+        const zones = [];
+
+        // Horn: 5-6 points along the horn
+        // Anchor: 0.9 (bottom), Height: 194.
+        // Assuming horn points up (-Y). Tip is at roughly -175.
+        const horn = this.parts.horn;
+        if (horn && horn.visible) {
+
+            const tipY = -170;
+            const baseY = 0;
+            const steps = 6;
+            for (let i = 0; i <= steps; i++) {
+                const t = i / steps;
+                const localY = tipY + (baseY - tipY) * t;
+                const globalPos = horn.toGlobal({ x: 0, y: localY });
+                zones.push({ x: globalPos.x, y: globalPos.y, radius: 25 });
+            }
+        }
+
+        // Hands (Lower Arms)
+        // Texture height ~163. Anchor 0.1. End is ~145.
+        // Use a point near the end of the sprite
+        // We use toGlobal() to get the transformed world position
+        ['arm_left_lower', 'arm_right_lower'].forEach(key => {
+            const part = this.parts[key];
+            if (part && part.visible) {
+                // Point near the wrist
+                const globalPos = part.toGlobal({ x: 0, y: 140 });
+                zones.push({ x: globalPos.x, y: globalPos.y, radius: 35 });
+            }
+        });
+
+        // Feet (Lower Legs)
+        // Texture height ~181. Anchor 0.1. End of ~160.
+        ['leg_left_lower', 'leg_right_lower'].forEach(key => {
+            const part = this.parts[key];
+            if (part && part.visible) {
+                // Point near the ankle
+                const globalPos = part.toGlobal({ x: 0, y: 160 });
+                zones.push({ x: globalPos.x, y: globalPos.y, radius: 35 });
+            }
+        });
+
+        return zones;
     }
 }

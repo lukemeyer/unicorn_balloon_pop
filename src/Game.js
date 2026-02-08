@@ -37,10 +37,14 @@ export class Game {
             console.error("Failed to load assets:", e);
         }
 
+        // Check for placeholder param
+        const urlParams = new URLSearchParams(window.location.search);
+        this.usePlaceholder = urlParams.get('placeholder') === 'true';
+
         // Create Vision
         this.vision = new Vision('camera-video');
         try {
-            await this.vision.init();
+            await this.vision.init(this.usePlaceholder ? 'video' : 'camera');
         } catch (e) {
             console.warn("Vision init failed (likely camera permission), falling back to mock:", e);
         }
@@ -49,7 +53,11 @@ export class Game {
         await this.setupScene();
 
         // Lobby
-        this.lobby = new Lobby(this.startCountdown.bind(this));
+        this.lobby = new Lobby(
+            this.startCountdown.bind(this),
+            this.toggleVideoSource.bind(this)
+        );
+        this.lobby.setToggleState(!this.usePlaceholder); // Set initial state text
         this.app.stage.addChild(this.lobby);
 
         // Start Loop
@@ -112,7 +120,6 @@ export class Game {
         this.centerText.visible = true;
         this.centerText.text = "3";
 
-        // Simple countdown interval
         let interval = setInterval(() => {
             if (this.state !== 'COUNTDOWN') {
                 clearInterval(interval);
@@ -146,6 +153,21 @@ export class Game {
         this.updateHUD();
     }
 
+    async toggleVideoSource() {
+        this.usePlaceholder = !this.usePlaceholder;
+        const sourceType = this.usePlaceholder ? 'video' : 'camera';
+        try {
+            await this.vision.setSource(sourceType);
+            if (this.lobby) {
+                this.lobby.setToggleState(!this.usePlaceholder);
+            }
+        } catch (e) {
+            console.error("Failed to switch source:", e);
+            // Revert state if failed
+            this.usePlaceholder = !this.usePlaceholder;
+        }
+    }
+
     endGame() {
         this.state = 'SUMMARY';
         this.centerText.visible = true;
@@ -175,7 +197,7 @@ export class Game {
 
     updateHUD() {
         if (this.state === 'PLAYING') {
-            this.scoreText.text = `Score: ${this.score}`;
+            this.scoreText.text = `Score: ${this.score}\nBalloons: ${this.balloons.length}`;
             this.timerText.text = `Time: ${Math.ceil(this.timeLeft)}`;
             this.scoreText.visible = true;
             this.timerText.visible = true;
@@ -260,7 +282,7 @@ export class Game {
 
             if (this.state === 'PLAYING') {
                 // Timer
-                this.timeLeft -= (ticker.deltaMS / 1000); // Correct time using deltaMS
+                this.timeLeft -= (ticker.deltaMS / 1000);
 
                 if (this.timeLeft <= 0) {
                     this.endGame();
@@ -268,7 +290,7 @@ export class Game {
                 }
 
                 // Balloons
-                if (Math.random() < 0.02) { // Detection logic
+                if (Math.random() < 0.02) {
                     const b = new Balloon(Math.random() * 1280, -50);
                     this.balloons.push(b);
                     this.balloonContainer.addChild(b);
@@ -280,19 +302,21 @@ export class Game {
 
                     let popped = false;
                     for (const [id, avatar] of this.avatars) {
-                        const horn = avatar.parts.horn;
-                        if (horn && horn.visible && horn.worldVisible) {
-                            const hornPos = horn.getGlobalPosition();
-                            const balloonPos = b.getGlobalPosition();
-                            const dist = Utils.getDistance(hornPos, balloonPos);
+                        const zones = avatar.getCollisionZones();
+                        const balloonPos = b.getGlobalPosition();
 
-                            if (dist < 80) { // Hit radius
+                        for (const zone of zones) {
+                            const dist = Utils.getDistance({ x: zone.x, y: zone.y }, balloonPos);
+
+                            // Balloon radius approx 50
+                            if (dist < zone.radius + 50) {
                                 popped = true;
                                 this.score += 10;
                                 this.addFloatingText(balloonPos.x, balloonPos.y, "+10");
                                 break;
                             }
                         }
+                        if (popped) break;
                     }
 
                     if (popped) {
@@ -310,6 +334,15 @@ export class Game {
                 }
 
                 this.updateHUD();
+
+                // Debug Zones - Commented out
+                /*
+                let allZones = [];
+                for (const [id, avatar] of this.avatars) {
+                    allZones = allZones.concat(avatar.getCollisionZones());
+                }
+                this.drawDebugZones(allZones);
+                */
             }
 
         } catch (e) {
@@ -342,5 +375,18 @@ export class Game {
             }
         };
         this.app.ticker.add(animate);
+    }
+
+    drawDebugZones(zones) {
+        if (!this.debugGraphics) {
+            this.debugGraphics = new Graphics();
+            this.app.stage.addChild(this.debugGraphics);
+        }
+        this.debugGraphics.clear();
+        this.debugGraphics.alpha = 0.5;
+        zones.forEach(zone => {
+            this.debugGraphics.circle(zone.x, zone.y, zone.radius);
+            this.debugGraphics.fill(0xff0000); // Red
+        });
     }
 }

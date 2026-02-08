@@ -1,9 +1,10 @@
 import { Container, Text, TextStyle, Graphics } from 'pixi.js';
 
 export class Lobby extends Container {
-    constructor(onStart) {
+    constructor(onStart, onToggleSource) {
         super();
         this.onStart = onStart;
+        this.onToggleSource = onToggleSource;
         this.init();
     }
 
@@ -78,6 +79,27 @@ export class Lobby extends Container {
 
         this.addChild(this.startButton);
 
+        // Toggle Video Source Button
+        this.toggleButton = new Container();
+        this.toggleButton.interactive = true;
+        this.toggleButton.cursor = 'pointer';
+        this.toggleButton.x = 1100;
+        this.toggleButton.y = 50;
+
+        const toggleBg = new Graphics();
+        this.drawToggleButton(toggleBg, 0x333333);
+        this.toggleButton.addChild(toggleBg);
+
+        this.toggleText = new Text({ text: 'Switch to Video', style: { fontFamily: 'Arial', fontSize: 20, fill: 'white' } });
+        this.toggleText.anchor.set(0.5);
+        this.toggleButton.addChild(this.toggleText);
+
+        this.toggleButton.on('pointerdown', () => {
+            if (this.onToggleSource) this.onToggleSource();
+        });
+
+        this.addChild(this.toggleButton);
+
         // Progress Ring
         this.progressRing = new Graphics();
         this.startButton.addChild(this.progressRing);
@@ -101,10 +123,23 @@ export class Lobby extends Container {
         }
     }
 
+    setToggleState(isCamera) {
+        if (this.toggleText) {
+            this.toggleText.text = isCamera ? 'Switch to Video' : 'Switch to Camera';
+        }
+    }
+
     drawButton(graphics, color) {
         graphics.clear();
         graphics.roundRect(-100, -40, 200, 80, 20);
         graphics.fill(color);
         graphics.stroke({ width: 4, color: 0xffffff });
+    }
+
+    drawToggleButton(graphics, color) {
+        graphics.clear();
+        graphics.roundRect(-100, -25, 200, 50, 10);
+        graphics.fill(color);
+        graphics.stroke({ width: 2, color: 0xffffff });
     }
 }
